@@ -234,7 +234,7 @@ Two explicit scopes (ADR-013): a current snapshot (projects, open/completed issu
 
 | Item | Step |
 |---|---|
-| Public URLs, region pairing, Vercel runtime/function limits, Prisma bundling validation, cold/warm latency | Step 2 |
+| ~~Public URLs, region pairing, Vercel runtime/function limits, Prisma bundling validation, cold/warm latency~~ — resolved in Step 2; see `DEPLOYMENT.md` Section 2 | Step 2 ✅ |
 | Exact scrypt cost parameters and benchmark | Step 4 |
 | OpenAPI generation library choice and full schema examples | Step 11 |
 | Final font pairing, color tokens, component inventory | Step 13 |

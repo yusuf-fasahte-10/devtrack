@@ -6,7 +6,7 @@
 
 | Milestone | Steps | Status | Notes |
 |---|---|---|---|
-| M0 — Foundation | 1–2 | 🟡 In progress | Step 1 complete; Step 2 pending |
+| M0 — Foundation | 1–2 | ✅ Complete | Steps 1–2 complete; walking skeleton live at <https://devtrack-xi-umber.vercel.app>; CI green |
 | M1 — Auth + tenancy | 3–5, 13 | ⬜ Not started | |
 | M2 — Projects + issues | 6–7, 14–15 | ⬜ Not started | |
 | M3 — Workflow + collaboration | 8–9, 16 | ⬜ Not started | |
@@ -17,7 +17,7 @@ Legend: ⬜ not started · 🟡 in progress · ✅ complete · ⛔ blocked
 
 ## Current gate
 
-**Next action:** Step 2 — walking skeleton + live deployment + CI. Needs GitHub/Vercel/Neon access (see `plan.md` Section 11 and `DEPLOYMENT.md`). Hard gate: public HTTPS SPA + API + real Neon readiness.
+**Next action:** Step 3 — database schema, migrations and test database (M1). The Step 2 hard gate **passed** (public HTTPS SPA + API + real Neon readiness; GitHub Actions CI green). Open operational follow-up: Vercel Git auto-deploy needs the account owner to add a GitHub Login Connection in Vercel; until then production uses the Vercel CLI remote build (`npx vercel deploy --prod --yes`) after CI is green. See `DEPLOYMENT.md` Section 5.
 
 ---
 
@@ -32,15 +32,15 @@ Legend: ⬜ not started · 🟡 in progress · ✅ complete · ⛔ blocked
 
 ---
 
-## Step 2 — Walking skeleton, live deployment and CI bootstrap ⬜
+## Step 2 — Walking skeleton, live deployment and CI bootstrap ✅
 
-- [ ] 2.1 Scaffold pnpm workspaces (root configs, shared/server/web skeleton, root `api/index.ts`, `vercel.json`)
-- [ ] 2.2 Implement `/api/health`, `/api/ready` (real DB query), error envelope, request ID, pino; minimal Vite page showing live readiness
-- [ ] 2.3 Provision Neon (`main`/`dev`/`test`) + Vercel (co-located region), deploy production, verify URL; fallback decision if spike fails
-- [ ] 2.4 Create GitHub Actions CI (install, lint, format check, typecheck, unit, build)
-- [ ] 2.5 Record live URLs, region, runtime, cold/warm timings, free-tier limits in DEPLOYMENT.md/DECISIONS.md
+- [x] 2.1 Scaffold pnpm workspaces (root configs, shared/server/web skeleton, root `api/index.ts`, `vercel.json`)
+- [x] 2.2 Implement `/api/health`, `/api/ready` (real DB query), error envelope, request ID, pino; minimal Vite page showing live readiness
+- [x] 2.3 Provision Neon (`main`/`dev`/`test`) + Vercel (co-located region), deploy production, verify URL; fallback decision if spike fails — spike passed, fallback not triggered
+- [x] 2.4 Create GitHub Actions CI (install, lint, format check, typecheck, unit, build) — run `52611346903` green
+- [x] 2.5 Record live URLs, region, runtime, cold/warm timings, free-tier limits in `DEPLOYMENT.md`/`DECISIONS.md` (plus known issue: Vercel Git auto-deploy not connected yet)
 
-**Step 2 verification (pending):** public HTTPS SPA displays live API/DB readiness; `/api/health` and `/api/ready` live; CI green; no secrets committed.
+**Step 2 verification:** ✅ <https://devtrack-xi-umber.vercel.app> serves the SPA and renders live API health + DB readiness (headless Chrome DOM: `Healthy`, `Ready`, `Database responded to SELECT 1.`); `/api/health` and `/api/ready` return 200 over public HTTPS; GitHub Actions CI green; no secrets committed. Full commands/results below.
 
 ## Step 3 — Database schema, migrations and test database ⬜
 
@@ -233,3 +233,52 @@ Legend: ⬜ not started · 🟡 in progress · ✅ complete · ⛔ blocked
 - `API_SPECIFICATION.md` refines a few baseline details from the plan (project restore via PATCH sole status change, idempotent project-member add, comments oldest-first, workload rows only for assignees with open issues); these do not change scope and will be reflected in generated OpenAPI/Step 11 docs.
 
 **Next:** Step 2 — needs GitHub/Vercel/Neon access (or interactive login) before live deployment can pass.
+
+### Step 2 — 2026-12-30
+
+**Scope:** Walking skeleton only — pnpm workspaces, Express app factory, `/api/health`, `/api/ready` (real Neon `SELECT 1`), minimal Vite status page, Vercel production deploy, GitHub Actions CI. No domain features yet.
+
+**Provisioned resources (no secrets recorded):**
+
+- GitHub public repo `yusuf-fasahte-10/devtrack`, branch `main`; Vercel CLI `69.10.0`, account `yusuffasahte-6186`, project `devtrack` (`prj_8cMAXSDBZs03apOwlHljAJAbRdk6`).
+- Neon project `devtrack` (project ID `royal-lake-89327414`), Free plan, PostgreSQL 18, region `aws-us-east-1`; primary branch renamed `main`, plus `dev` and `test` branches ready; database `neondb`, role `neondb_owner`.
+- Local ignored env files: `.env` (dev + test pooled/direct URLs, local defaults, `VITE_REPO_URL`), `.env.neon` (Neon IDs + `main` URLs for Vercel Production), `.env.deploy` (`NEON_API_KEY`). None staged/committed.
+- Vercel env vars set via CLI (values not printed): Production (`DATABASE_URL` = `main` pooled, `DIRECT_URL` = `main` direct, `LOG_LEVEL=info`, `DEMO_MODE_ENABLED=true`, `SESSION_COOKIE_NAME=devtrack_session`, `APP_ORIGIN=https://devtrack-xi-umber.vercel.app`, `VITE_API_BASE_URL=/api`, `VITE_REPO_URL`); Preview and Development (`DATABASE_URL`/`DIRECT_URL` = `dev` branch, same non-secret defaults; Development `APP_ORIGIN=http://localhost:5173`). Pooled/direct URLs in Vercel use `sslmode=verify-full`.
+- Vercel project settings updated with CLI: framework `vite`, build `pnpm build`, install `pnpm install --frozen-lockfile`, output `apps/web/dist`, Node `22.x`; `vercel.json` sets `regions: ["iad1"]`, function `maxDuration: 15`, API + SPA rewrites.
+
+**Commands and results:**
+
+| Command / check | Outcome |
+|---|---|
+| `pnpm install` (Node 22.19.0, pnpm 10.34.10) | 4 workspace projects resolved; lockfile written; `postinstall` ran `prisma generate` (Prisma 7.10.1) into package-local `apps/server/src/generated/prisma`. Build scripts allowed for `esbuild`, `@prisma/engines`, `prisma`. Default shell Node is 20.19.5, so Node 22 was selected explicitly (temp PATH wrapper in `%TEMP%`; no repo file). |
+| `pnpm lint` | Passed, exit 0, no findings. |
+| `pnpm format:check` | Passed, "All matched files use Prettier code style!". |
+| `pnpm typecheck` | Passed, exit 0 (shared build + typecheck, server typecheck, web typecheck, server build, root `api/index.ts` typecheck). |
+| `pnpm test` | Passed: server unit **7/7** (health no-DB, request-ID echo/sanitise, ready 200, sanitised 503, timeout 503, JSON 404 envelope, malformed JSON 400); web unit **2/2** (`formatUptime`). Total 9 tests. |
+| `pnpm test:integration` | Passed: **2/2** against Neon `test` branch — Prisma `SELECT 1 AS ok` returns 1, and `/api/ready` returns 200 `{status:"ready", checks:{database:"up"}}`. |
+| `pnpm build` | Passed: shared + server (`tsc`, emits `.js`/`.d.ts`) + web (`tsc --noEmit && vite build`). Web output: `index.html` 0.61 kB, CSS 3.77 kB (gzip 1.41 kB), JS 226.54 kB (gzip 70.84 kB). |
+| Local API: `node apps/server/dist/server.js` | `:4000` `/api/health` 200 JSON with `X-Request-Id`; `/api/ready` 200 `database: up` via real Neon `dev` branch; `/api/nope` 404 JSON error envelope; pino JSON request logs with `requestId`. |
+| Local dev proxy: `pnpm exec vite --host 127.0.0.1` + API | `http://127.0.0.1:5173/` 200 (`<title>DevTrack — Engineering project management</title>`); proxied `/api/health` 200 (0.022 s warm); proxied `/api/ready` 200 (2.653 s — first dev-branch DB wake). Ports cleaned up afterward. |
+| `npx vercel link --yes --project devtrack` / `vercel git connect` | Project created/linked; **GitHub repo auto-connect failed** both times: "You need to add a Login Connection to your GitHub account first." Vercel Git auto-deploy remains open (user action). |
+| `npx vercel build --prod --yes` (first try) | Failed config validation: `invalid_function_runtime` because `functions["api/index.ts"].runtime = "nodejs22.x"` is not a valid functions runtime value. Removed `runtime` from `vercel.json`; runtime is chosen by project Node `22.x` (build warning about `engines` confirmed Node 22.x). |
+| `npx vercel build --prod --yes` + `vercel deploy --prebuilt --prod --yes` (local Windows build) | Build/upload/alias succeeded, but `/api/health` + `/api/ready` returned **500 plain text**; runtime log: `ERR_MODULE_NOT_FOUND: Cannot find package 'express' imported from /var/task/apps/server/dist/app.js`. Prebuilt function folder had `node_modules/.pnpm` store but no `apps/server/node_modules/*` pnpm symlinks. **Not used**; documented in `DEPLOYMENT.md` §5. |
+| `npx vercel deploy --prod --yes` (remote builder) | **Passed.** First remote deploy: build 37.2 s, function 2.4 MB `[iad1]`; after code commit `6f0eee2`: deployment `dpl_Ee5zBwbmudTSrgSTFYsUXko4TW4E`, build 30 s, function 2.4 MB `[iad1]`, alias `https://devtrack-xi-umber.vercel.app`, runtime `nodejs22.x`, `deployedTo: ["iad1"]`, timeout 15 s. |
+| Live HTTPS checks | `/` → 200 HTML; `/api/health` → 200 `{"status":"ok","version":"0.1.0","commit":"6f0eee2",...}`; `/api/ready` → 200 `{"status":"ready","checks":{"database":"up"}}`; `/api/nope` → 404 JSON envelope (`NOT_FOUND`, request ID); `/projects/anything` → 200 SPA `index.html`; headers `X-Request-Id`, `Cache-Control: no-store`; `X-Vercel-Id: bom1::iad1::…` (Mumbai edge → `iad1` function). |
+| Headless Chrome DOM check (`chrome --headless=new --dump-dom`, virtual time 15 s) | Public page rendered: `Healthy`, `Ready`, `Database responded to SELECT 1.`, `v0.1.0 · commit 6f0eee2 · up 4m 28s` — browser → Vercel → function → Neon path proven in a real browser engine. |
+| Vercel runtime logs (`vercel logs --since 15m --json`) | pino JSON lines for `/api/health`, `/api/ready`, `/api/nope` with `requestId`, `statusCode`, `durationMs`; runtime `nodejs22.x`. |
+| Latency (public HTTPS, single `curl` samples from India, after deploy of `6f0eee2`) | First `/api/health`: **0.593 s** (200); first `/api/ready`: **0.560 s** (200, DB up). Warm `/api/health`: 0.584 / 0.525 / 0.306 s; warm `/api/ready`: 1.331 / 0.323 s; SPA `/`: 0.341 / 0.299 s. After 5 min 18 s with no DB query (21:00:08 UTC): `/api/ready` **200 in 1.860 s** (`database: up`; `X-Vercel-Id: bom1::iad1::…`), immediate repeat **0.348 s** — Neon 5-min scale-to-zero adds ~1.5 s on resume. |
+| GitHub Actions CI | Workflow `.github/workflows/ci.yml` (run `52611346903`, push `6f0eee2`): **success**, 52 s; all steps green (checkout, pnpm 10.34.10, Node from `.nvmrc`, cached frozen install, lint, format check, typecheck, unit tests, build). |
+| Secret scan before commit | Checked 23 secret-like values from ignored env files against staged diff: only public non-secret values matched (`APP_ORIGIN`, `SESSION_COOKIE_NAME`, `VITE_REPO_URL`); no credentials/tokens staged. `git status` confirmed `.env*` (except `.env.example`), `dist/`, generated client and `.vercel/` ignored. |
+| Free-tier terms check (2026-12-30) | Vercel Hobby docs + Fair Use Guidelines and Neon pricing fetched and recorded in `DEPLOYMENT.md` §2; Hobby allows SPAs and DB-querying functions under fair use; Neon Free = 100 CU-hours/project/month, 1 GB storage, 5 GB egress, 5-min scale-to-zero; no paid plan enabled. |
+
+**Files added/changed in Step 2:** root `package.json`, `tsconfig.base.json`, `tsconfig.json`, `eslint.config.js`, `.prettierrc.json`, `.prettierignore`, `.vercelignore`, `vercel.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml` (formatting), `.gitignore` (newline), `.env.example` (`TEST_DIRECT_URL`), `.github/workflows/ci.yml`, `api/index.ts`, `scripts/not-implemented.mjs`; `packages/shared/*`; `apps/server/{package.json,tsconfig*.json,prisma.config.ts,prisma/*,vitest*.ts,src/**,tests/**}`; `apps/web/{package.json,tsconfig.json,vite.config.ts,index.html,src/**}`; docs `README.md`, `DEPLOYMENT.md`, `DECISIONS.md`, `ARCHITECTURE.md`, `DEVELOPMENT_PLAN.md`, `TASKS.md`.
+
+**Known issues / carry-forward:**
+- Vercel Git auto-deploy is not connected (needs GitHub Login Connection in Vercel); use `npx vercel deploy --prod --yes` for production until the user connects it. GitHub Actions CI does run on every push.
+- Local Windows default shell still resolves Node 20.19.5; use Node 22 explicitly (`nvm use` needs elevation) — local verification used a temp Node 22 PATH wrapper. CI/Vercel use Node 22.
+- `apps/server/prisma/schema.prisma` contains a placeholder `ServicePing` model only so Prisma Client can generate; no migration exists for it and it must be replaced by the full schema in Step 3.
+- `pnpm db:seed` intentionally exits 1 ("implemented in Step 12"); `pnpm test:e2e` is a stub until Step 19; CI lacks integration/E2E jobs until Steps 3/19.
+- Local `sslmode=require` URLs emit a `pg` future-semantics warning; Vercel env URLs use `sslmode=verify-full`. Not a functional issue.
+- Single region `iad1` and Neon 5-min scale-to-zero; cold-start/resume latency measured above; uptime monitor deferred to Step 20.
+
+**Next:** Step 3 — replace the placeholder Prisma schema with the full data model, add raw-SQL constraints/indexes, apply migrations to `dev`/`test`/`main` from scratch, and build the test database harness (local Neon `test` + CI Postgres service).

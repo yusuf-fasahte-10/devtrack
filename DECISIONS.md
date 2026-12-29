@@ -9,7 +9,7 @@
 | ADR | Decision | Status |
 |---|---|---|
 | 001 | Single pnpm monorepo | Accepted |
-| 002 | Single-origin Vercel project + serverless Express + Neon | Accepted (deployment spike pending, Step 2) |
+| 002 | Single-origin Vercel project + serverless Express + Neon | Accepted (validated live in Step 2) |
 | 003 | Opaque rotating cookie sessions, no JWT in browser storage | Accepted |
 | 004 | Password hashing with Node `crypto.scrypt` | Accepted |
 | 005 | Project-scoped issue keys with atomic counter | Accepted |
@@ -48,7 +48,12 @@
 
 **Fallback:** If the Step 2 spike fails, deploy the API on Render Starter (paid, no sleep) and keep the SPA on Vercel with a same-origin `/api` proxy rewrite. Requires user approval before incurring cost. Render Free is not an acceptable fallback because of idle spin-down.
 
-**Status note:** The implementation mechanism is accepted; concrete region pairing, runtime version, cold-start measurements and Vercel limits are confirmed in Step 2 and recorded in `DEPLOYMENT.md`.
+**Status note (validated 2026-12-30):** The Step 2 spike passed, so the Render fallback was **not** triggered and no paid resource was created. Live at <https://devtrack-xi-umber.vercel.app>:
+- Single Vercel project: Vite SPA + Express 5 API through root `api/index.ts`; `/api/*` rewrites to the function and non-API paths fall back to `index.html`, with unknown API routes returning the JSON 404 envelope.
+- Vercel function `api/index` runs `nodejs22.x` in **`iad1`**, 2.4 MB, with Prisma 7 client generated to the package-local path and `@prisma/adapter-pg`; `/api/ready` executes a real `SELECT 1` against Neon `main`.
+- Neon project `devtrack` is Free plan, PostgreSQL 18, in **`aws-us-east-1`** (co-located with `iad1`), with `main` / `dev` / `test` branches.
+- Measured first-request and warm timings, region evidence, and current Hobby/Neon free-tier limits are recorded in `DEPLOYMENT.md` Section 2. Late-2026 Vercel Hobby fair use explicitly lists SPAs and functions that query databases/APIs; Neon Free scales to zero after 5 minutes idle.
+- Operational detail: production deploys use Vercel's **remote builder** via `npx vercel deploy --prod --yes`. Local `vercel build` + `--prebuilt` on Windows omitted pnpm workspace symlinks and broke the function (`ERR_MODULE_NOT_FOUND`), so that path is not used. Vercel Git auto-deploy awaits the account owner adding a GitHub Login Connection in Vercel; GitHub Actions CI is green on `main` in the meantime.
 
 ---
 
@@ -166,8 +171,9 @@
 
 | Item | Needed by | Status |
 |---|---|---|
-| GitHub repository URL/visibility | Step 2 | Pending user/account access |
-| Vercel project + Neon project, region pairing, live URLs | Step 2 | Pending user/account access |
-| Exact Vercel runtime/function limits and Prisma bundling approach | Step 2 spike | Pending validation |
+| GitHub repository URL/visibility | Step 2 | ✅ Public repo `yusuf-fasahte-10/devtrack` |
+| Vercel project + Neon project, region pairing, live URLs | Step 2 | ✅ `devtrack` on Vercel (`iad1`) + Neon (`aws-us-east-1`); <https://devtrack-xi-umber.vercel.app> |
+| Exact Vercel runtime/function limits and Prisma bundling approach | Step 2 spike | ✅ Node `nodejs22.x`, 2.4 MB function, Prisma 7 package-local client traced; limits in `DEPLOYMENT.md` §2 |
+| Vercel Git auto-deploy connection (GitHub Login Connection) | Before relying on push-to-deploy (optional for Step 3) | 🟡 Pending user action in Vercel; CLI remote deploy works |
 | Optional monitoring accounts (Sentry/UptimeRobot) | Step 20 | Optional |
 | Real-time collaboration, invitations, mentions, dark mode | Post-MVP | Deferred |

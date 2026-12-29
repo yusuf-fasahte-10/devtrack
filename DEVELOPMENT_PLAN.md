@@ -44,7 +44,7 @@ Estimates are targets to prioritize, not permission to skip verification. If a s
 - Before each step report: ensure working tree is clean (or explain uncommitted state) and `TASKS.md` reflects reality.
 - Services hold business logic; route handlers stay thin; shared Zod schemas/types live in `packages/shared`; client-supplied ownership IDs are never trusted.
 
-## 5. Root scripts contract (wired in Step 2)
+## 5. Root scripts contract (wired and verified in Step 2)
 
 | Command | Purpose |
 |---|---|
@@ -61,7 +61,7 @@ Estimates are targets to prioritize, not permission to skip verification. If a s
 | `pnpm db:migrate:deploy` | Apply committed migrations using `DIRECT_URL` (controlled release step) |
 | `pnpm db:seed` | Seed/reset demo data (guarded; `-- --reset-demo` for explicit refresh) |
 
-In Step 1 only `package.json` (package manager/engine pins) and workspace metadata exist; scripts are introduced and verified in Step 2. Exact implemented script names/behavior are recorded in `DEPLOYMENT.md` and `README.md` when wired.
+All scripts above are wired in root `package.json` as of Step 2. `postinstall` runs `prisma generate` (package-local client). Status at Step 2: `dev`, `build`, `lint`, `format:check`, `typecheck` and `test` are verified locally and in CI; `test:integration` runs locally against the Neon `test` branch (CI job added in Step 3); `db:migrate` has no migrations until Step 3; `db:seed` exits 1 with a Step 12 placeholder message; `test:e2e` is a stub until Step 19. Exact behavior is also recorded in `DEPLOYMENT.md` and `README.md`.
 
 ## 6. Frontend route map (implemented Steps 13–18)
 
@@ -88,12 +88,14 @@ Cross-cutting UX rules are in `plan.md` Section 6 and `ARCHITECTURE.md` Section 
 
 **Per step:** lint, format check, typecheck, relevant unit/integration tests, production build for code-touching steps (once the toolchain exists), docs updated, `TASKS.md` evidence recorded.
 
-**CI (from Step 2, expanded Step 19):**
+**CI:** `.github/workflows/ci.yml` (added Step 2) currently runs one `verify` job on Node 22 + pnpm 10.34.10 with pnpm-store caching: frozen-lockfile install, lint, format check, typecheck, unit tests and production build. It runs on pushes to `main`, pull requests and manual dispatch.
 
-1. `quality`: install, lint, format check, typecheck, unit tests.
-2. `integration`: Postgres service, `prisma migrate deploy`, integration + seed tests.
-3. `build`: production builds for server and web (and shared compile/typecheck).
-4. `e2e`: Postgres service, migrations, seed, start API + web preview, Playwright Chromium; upload traces/screenshots on failure.
+**CI target (expanded Steps 3 and 19):**
+
+1. `quality`: install, lint, format check, typecheck, unit tests. *(live since Step 2)*
+2. `integration`: Postgres service, `prisma migrate deploy`, integration + seed tests. *(Step 3)*
+3. `build`: production builds for shared, server and web. *(live since Step 2)*
+4. `e2e`: Postgres service, migrations, seed, start API + web preview, Playwright Chromium; upload traces/screenshots on failure. *(Step 19)*
 
 **Release (Steps 2, 20):** controlled migration → deploy → smoke checks (`/api/health`, `/api/ready`, demo auth, primary pages) → reset demo data to pristine → record results.
 

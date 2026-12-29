@@ -1,18 +1,23 @@
 # DevTrack
 
+[![CI](https://github.com/yusuf-fasahte-10/devtrack/actions/workflows/ci.yml/badge.svg)](https://github.com/yusuf-fasahte-10/devtrack/actions/workflows/ci.yml)
+
 **Collaborative project and issue management for software engineering teams.**
 
 DevTrack is a multi-tenant project-management SaaS portfolio project: a focused issue tracker, persistent Kanban workflow, lightweight sprint planning, issue comments/activity/notifications, and engineering analytics — built with TypeScript, React, Express, Prisma and PostgreSQL, and designed to be publicly demoed in an interview.
 
-> **Project status:** Step 1 of 20 complete — documentation baseline and repository setup. No application code or live deployment exists yet. Live URLs, screenshots, setup commands and demo instructions are added as the relevant steps complete. Follow progress in [`TASKS.md`](./TASKS.md).
+> **Project status:** **Step 2 of 20 complete** — walking skeleton deployed publicly on Vercel Hobby + Neon Free, with GitHub Actions CI green. The live page is currently a status page proving the browser → Vercel → Express → Neon path; product features (auth, organizations, projects, issues, board, sprints, analytics) begin in Step 3 and replace it in later steps. Follow progress in [`TASKS.md`](./TASKS.md).
 
 ## Live links
 
-| Item | Status |
+| Item | Link |
 |---|---|
-| Live demo | Added in Step 2 (walking skeleton) and finalized in Step 20 |
-| API health/readiness | Added in Step 2 (`/api/health`, `/api/ready`) |
-| Source repository | GitHub remote configured in Step 2 |
+| Live demo (Step 2 walking skeleton) | <https://devtrack-xi-umber.vercel.app> |
+| API health | <https://devtrack-xi-umber.vercel.app/api/health> |
+| API readiness (real `SELECT 1` on Neon) | <https://devtrack-xi-umber.vercel.app/api/ready> |
+| Source repository | <https://github.com/yusuf-fasahte-10/devtrack> |
+| CI workflow | <https://github.com/yusuf-fasahte-10/devtrack/actions/workflows/ci.yml> |
+| Live deployment facts (region, runtime, latency, limits) | [`DEPLOYMENT.md`](./DEPLOYMENT.md#2-live-deployment-facts-measured-in-step-2) |
 
 ## Planned features (MVP)
 
@@ -56,10 +61,12 @@ DevTrack/
 ├── DECISIONS.md             # ADR log
 ├── .env.example             # environment variable template (no secrets)
 ├── docs/screenshots/        # added after the UI is built (real deployed screenshots)
-├── apps/web/                # added in Step 2 (Vite React SPA)
-├── apps/server/             # added in Step 2 (Express API + Prisma)
-├── packages/shared/         # added in Step 2 (shared Zod schemas, RBAC/transition matrices)
-└── api/index.ts             # added in Step 2 (Vercel function entry)
+├── apps/web/                # Vite + React SPA (Step 2 status page; product UI from Step 13)
+├── apps/server/             # Express API factory + Prisma client/config + tests
+├── packages/shared/         # shared constants (Zod schemas, DTOs, RBAC/transition matrices from later steps)
+├── api/index.ts             # Vercel Node function entry (imports the compiled Express app)
+├── .github/workflows/       # GitHub Actions CI
+└── vercel.json              # build/output, region, function duration, /api + SPA routing
 ```
 
 ## Documentation
@@ -91,21 +98,22 @@ Demo credentials are never exposed in browser code: the demo button calls a rate
 
 ## Local development
 
-The scaffold is created in Step 2. Target setup (verified/updated in Step 2 and Step 20):
+Verified in Step 2 with Node 22.19.0 and pnpm 10.34.10 (see [`DEPLOYMENT.md`](./DEPLOYMENT.md#6-local-development-setup-verified-in-step-2)):
 
 ```bash
-pnpm install
-cp .env.example .env       # fill Neon dev/test URLs and APP_ORIGIN
-pnpm db:generate
-pnpm db:migrate            # dev database only
-pnpm db:seed               # optional demo data
-pnpm dev                   # API on :4000, web on :5173 (proxying /api)
+pnpm install               # installs workspaces and generates the Prisma client
+cp .env.example .env       # fill Neon dev + test URLs, APP_ORIGIN, VITE_REPO_URL
+pnpm dev                   # API on :4000, Vite on :5173 (proxies /api)
 ```
 
-See [`DEPLOYMENT.md`](./DEPLOYMENT.md) for environment variables, migrations, seed/reset, release and rollback.
+Checks: `pnpm lint`, `pnpm format:check`, `pnpm typecheck`, `pnpm test` (unit), `pnpm test:integration` (needs `TEST_DATABASE_URL`), `pnpm build`. Migrations arrive in Step 3; demo seed arrives in Step 12; Playwright E2E arrives in Step 19 — until then `pnpm db:seed` and `pnpm test:e2e` are explicit placeholders.
+
+Production deploys currently use `npx vercel deploy --prod --yes` (remote Vercel build) after CI is green. See [`DEPLOYMENT.md`](./DEPLOYMENT.md) for environment variables, routing, migrations, release and rollback.
 
 ## Known limitations (current)
 
-- Implementation has not started beyond repository/docs setup.
-- Real-time updates, email invitations, mentions, advanced permissions and dark mode are intentionally deferred.
-- Hosting provider/region and free-tier details are unvalidated until Step 2.
+- Only the Step 2 walking skeleton is implemented: `/api/health`, `/api/ready`, error/request-ID/logging plumbing and a status page. Product screens and domain APIs arrive in later steps.
+- Vercel Git auto-deploy is not connected yet (requires a GitHub Login Connection in the Vercel account); production is deployed manually via the Vercel CLI remote build, while CI runs on every push to `main`.
+- The Vercel function runs in the single `iad1` region co-located with Neon `aws-us-east-1`; cold starts and Neon's 5-minute scale-to-zero add latency (measured in `DEPLOYMENT.md`). Uptime monitoring is deferred to Step 20.
+- PR previews are not yet created automatically because Git integration is not connected; Vercel Preview environment variables already point at the Neon `dev` branch.
+- Real-time updates, email invitations, mentions, advanced permissions and dark mode are intentionally deferred (see `plan.md` Section 2.2).
