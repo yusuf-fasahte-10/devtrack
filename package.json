@@ -1,13 +1,48 @@
 {
   "name": "devtrack",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
   "description": "DevTrack — collaborative project and issue management for software engineering teams.",
   "license": "UNLICENSED",
+  "type": "module",
   "packageManager": "pnpm@10.34.10",
   "engines": {
     "node": ">=22.19.0 <23",
     "pnpm": ">=10.34.10 <11"
   },
-  "scripts": {}
+  "scripts": {
+    "postinstall": "pnpm --filter @devtrack/server db:generate",
+    "dev": "pnpm --filter @devtrack/shared build && pnpm --parallel --filter @devtrack/server --filter @devtrack/web dev",
+    "build": "pnpm --filter @devtrack/shared build && pnpm --filter @devtrack/server build && pnpm --filter @devtrack/web build",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "typecheck": "pnpm --filter @devtrack/shared build && pnpm --filter @devtrack/shared typecheck && pnpm --filter @devtrack/server typecheck && pnpm --filter @devtrack/web typecheck && pnpm --filter @devtrack/server build && tsc -p tsconfig.json --noEmit",
+    "test": "pnpm -r --if-present test",
+    "test:integration": "pnpm --filter @devtrack/server test:integration",
+    "test:e2e": "node scripts/not-implemented.mjs \"Playwright E2E tests are added in Step 19.\"",
+    "db:generate": "pnpm --filter @devtrack/server db:generate",
+    "db:migrate": "pnpm --filter @devtrack/server db:migrate",
+    "db:migrate:deploy": "pnpm --filter @devtrack/server db:migrate:deploy",
+    "db:seed": "pnpm --filter @devtrack/server db:seed"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@types/node": "22.20.8",
+    "eslint": "10.17.0",
+    "eslint-config-prettier": "10.2.0",
+    "eslint-plugin-react-hooks": "7.1.1",
+    "eslint-plugin-react-refresh": "0.5.8",
+    "globals": "17.15.1",
+    "prettier": "3.10.3",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.79.0"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild",
+      "@prisma/engines",
+      "prisma"
+    ]
+  }
 }

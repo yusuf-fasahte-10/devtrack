@@ -1,0 +1,18 @@
+// DevTrack Prisma schema (Step 2 walking skeleton).
+// The complete data model from DATABASE_DESIGN.md replaces this placeholder in Step 3.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+/// Temporary model so Prisma Client can be generated for the Step 2 readiness
+/// probe (`SELECT 1`). No migration has been created for it; Step 3 defines the
+/// real schema and migrations.
+model ServicePing {
+  id String @id @default(uuid())
+}
