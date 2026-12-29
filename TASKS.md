@@ -222,15 +222,14 @@ Legend: ⬜ not started · 🟡 in progress · ✅ complete · ⛔ blocked
 | `npm install -g pnpm@10.34.10` + `pnpm --version` | Installed; outputs `10.34.10`. Matches `packageManager` pin. |
 | `git init -b main` | Initialized empty Git repository on `main`; global identity already set (`Yusuf Fasahte`). |
 | Access check (`VERCEL_TOKEN`, `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`, `NEON_API_KEY`, `DATABASE_URL`, `DIRECT_URL`, `TEST_DATABASE_URL`, `GH_TOKEN`, `GITHUB_TOKEN`) | All unset; `gh`, `docker`, `vercel` CLIs not installed. Accounts/browser login or tokens needed at Step 2. `npx` can run CLIs later. |
-| Static verification script | All 15 required files checked at scan time exist (8 docs + `plan.md` + 6 config files; `.gitattributes` added immediately after and is the 7th config file); secret-pattern scan found only the 3 documented `USER:PASSWORD` placeholder URLs in `.env.example`; no `.env` present; `.gitignore` ignores `.env` and `.env.local` and tracks `.env.example`. `git add --renormalize .` + `git diff --cached --check` passed with LF line endings enforced by `.gitattributes`. |
-| `git status` / commit | Initial Step 1 commit created on `main`; working tree clean after commit (verified). |
+| Static verification script | All 16 required files exist (9 docs incl. `plan.md` + 7 config files); secret-pattern scan found only the 3 documented `USER:PASSWORD` placeholder URLs in `.env.example`; no `.env` present; `.gitignore` ignores `.env` and `.env.local` and tracks `.env.example`. `git add --renormalize .` + `git diff --cached --check` passed with LF line endings enforced by `.gitattributes`; `package.json` parses as valid JSON. |
+| `git status` / commit | Initial Step 1 commit `51e5b51` (`docs: add architecture baseline, decision log, and repo setup`) created on `main` (17 files, 2580 insertions). |
 | Test suites | None exist yet; `pnpm test` not run because scripts are wired in Step 2. No test result claimed. |
 
 **Files added in Step 1:** `.editorconfig`, `.env.example`, `.gitattributes`, `.gitignore`, `.nvmrc`, `package.json`, `pnpm-workspace.yaml`, `plan.md` (written before approval, committed in Step 1), `README.md`, `ARCHITECTURE.md`, `DATABASE_DESIGN.md`, `API_SPECIFICATION.md`, `DEVELOPMENT_PLAN.md`, `DEPLOYMENT.md`, `DECISIONS.md`, `TASKS.md`, specification `.docx` (pre-existing, now tracked).
 
 **Known issues / carry-forward:**
 - Default local shell Node remains 20.19.5 until an elevated `nvm use 22.19.0` or explicit Node 22 path; `engines` requires Node 22. Resolve operationally in Step 2 (tooling uses Node 22).
-- `TASKS.md` Step 1 evidence was validated before commit; commit hash reported in the Step 1 update.
 - `API_SPECIFICATION.md` refines a few baseline details from the plan (project restore via PATCH sole status change, idempotent project-member add, comments oldest-first, workload rows only for assignees with open issues); these do not change scope and will be reflected in generated OpenAPI/Step 11 docs.
 
 **Next:** Step 2 — needs GitHub/Vercel/Neon access (or interactive login) before live deployment can pass.
