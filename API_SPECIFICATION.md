@@ -1,0 +1,302 @@
+# DevTrack — API Specification
+
+> Status: baseline contract approved 2026-12-30. Implemented route by route in Steps 4–11. In Step 11 this document is finalized alongside the generated OpenAPI 3.1 document served at `/api/openapi.json` and Swagger UI at `/api/docs`; the generated document is authoritative for field-level schemas, while this file documents conventions, authorization, semantics, status codes and examples.
+
+## 1. Base URL and media types
+
+- Production: same origin as the web app, base path `/api` (e.g. `https://<app>.vercel.app/api`).
+- Local: `http://localhost:4000/api`; the Vite dev server proxies `/api` so browser calls are same-origin.
+- Requests and responses are JSON (`Content-Type: application/json`) except empty `204` responses and Swagger UI. Request bodies are limited in size (configurable, default 100 kb).
+- API versioning is not required for the MVP; breaking changes would be recorded in `DECISIONS.md`.
+
+## 2. Conventions
+
+### 2.1 Request IDs and logging
+
+Every response carries `X-Request-Id` (client-supplied value accepted only if valid, otherwise generated). Error bodies repeat it. Logs are structured JSON and redact cookies, authorization headers, passwords, tokens and database URLs.
+
+### 2.2 Response envelopes
+
+```jsonc
+// Single resource / command result
+{ "data": { /* resource or DTO */ } }
+
+// List
+{
+  "data": [ /* items */ ],
+  "meta": { "page": 1, "pageSize": 20, "total": 42, "totalPages": 3 }
+}
+
+// Error
+{
+  "error": {
+    "code": "INVALID_TRANSITION",
+    "message": "Cannot move an issue from TODO to DONE.",
+    "details": { "from": "TODO", "to": "DONE", "allowed": ["BACKLOG", "IN_PROGRESS"] },
+    "requestId": "req_..."
+  }
+}
+```
+
+- `204 No Content` has no body (logout, deletes where specified).
+- Lists use `page` (default 1, min 1) and `pageSize` (default 20, max 100). Sorting/filtering parameters are whitelisted; invalid values return `400 VALIDATION_ERROR`. Stable ordering adds `id` as a final tiebreaker.
+- All timestamps are ISO-8601 UTC strings; calendar dates are `YYYY-MM-DD`. Date ranges in analytics are inclusive UTC dates.
+- IDs are UUIDs. Issue DTOs include both `id` and the immutable display `identifier` (e.g. `DEV-101`), plus `projectKey`/`number` where useful.
+
+### 2.3 Status and error codes
+
+| HTTP | `error.code` | When |
+|---|---|---|
+| 400 | `VALIDATION_ERROR` | Zod validation failed (body/query/params), unknown field, invalid enum/date/pagination. `details` lists field issues. |
+| 401 | `UNAUTHENTICATED` | Missing/invalid/expired/revoked session; invalid credentials return 401 with a generic message. |
+| 403 | `FORBIDDEN` | Caller can see the resource/scope but their organization role or project role lacks the capability. |
+| 403 | `DEMO_RESTRICTED` | Demo user attempted a blocked action; `message` explains the demo is read-only for that action. |
+| 404 | `NOT_FOUND` | Missing record **or** record outside caller's organizations/visible projects; resources are never confirmed across tenants. |
+| 409 | `CONFLICT` | Duplicate email/project key/label name, duplicate membership, or another uniqueness conflict. |
+| 409 | `PROJECT_ARCHIVED` | Mutation attempted on an archived project. |
+| 409 | `SPRINT_STATE_INVALID` | Sprint action is illegal for its current state (e.g., second active sprint, editing completed sprint, starting non-Planned). |
+| 422 | `INVALID_TRANSITION` | Kanban transition edge not allowed; `details.allowed` lists valid targets. |
+| 422 | `BUSINESS_RULE` | Other rule violation (e.g., removing the last Owner, adding a non-member as assignee, invalid date logic not expressible in schema). |
+| 429 | `RATE_LIMITED` | Rate limit exceeded; `Retry-After` and `details.retryAfterSeconds` provided. |
+| 503 | `SERVICE_UNAVAILABLE` | Database/dependency unavailable, or demo requested while seed is missing (`DEMO_UNAVAILABLE` details). |
+| 500 | `INTERNAL_ERROR` | Unexpected failure; generic message, logged with request ID. |
+
+Validation failures never partially mutate data. Failed writes do not create activity events or notifications.
+
+### 2.4 Validation and ownership fields
+
+All inputs are validated with shared Zod schemas. Server-derived fields are never accepted from clients: `reporterId`, issue `number`/`identifier`, `organizationId` on create where derived from a parent, actor IDs, `isDemo`, `isSeeded`, `completedAt`, counters, and role/owner fields outside dedicated endpoints. Unknown fields are rejected with `400 VALIDATION_ERROR`.
+
+### 2.5 Permissions notation
+
+- **Public** — no session required.
+- **Auth** — valid session required.
+- **Org member** — caller is a member of the organization in the path.
+- **Owner/Admin**, **Manager+** — organization role requirements.
+- **Project read** — Owner/Admin in the project's organization, or an explicit `ProjectMember`.
+- **Project write** — Project read plus project-member role Manager or Developer, or org Owner/Admin.
+- **Project manage** — Project read plus project-member role Manager, or org Owner/Admin.
+- Owner/Admin do not need explicit `ProjectMember` rows to access projects, but assignees must be explicit project members.
+
+## 3. Authentication and session endpoints
+
+Cookie: `devtrack_session` (configurable name), `HttpOnly`, `Secure` in production, `SameSite=Lax`, host-only, `Path=/api`. Session lifetime: 7 days sliding, 30-day family cap.
+
+| Method | Path | Access | Request | Success | Errors / notes |
+|---|---|---|---|---|---|
+| POST | `/api/auth/register` | Public | `{ name, email, password, organizationName? }` — name 1–100, valid email normalized lowercase, password 8–72 chars (compromise-resistant rules), org name 1–100 optional | `201 { data: { user, memberships, unreadCount } }` + session cookie | `400` validation; `409 CONFLICT` email exists. If `organizationName` supplied, user + org + Owner membership are created in one transaction. Does not auto-login demo users. |
+| POST | `/api/auth/login` | Public | `{ email, password }` | `200 { data: { user, memberships, unreadCount } }` + cookie | `401 UNAUTHENTICATED` generic bad credentials; rate-limited by IP+email hash; demo user password login rejected. |
+| POST | `/api/auth/demo` | Public | none | `200 { data: { user, memberships, unreadCount } }` + cookie for seeded demo user | Rate-limited; `503 SERVICE_UNAVAILABLE` code `DEMO_UNAVAILABLE` if demo seed missing/disabled. |
+| POST | `/api/auth/refresh` | Valid session cookie | none | `200 { data: { user, memberships, unreadCount } }` + rotated cookie | `401` if missing/invalid/expired/revoked; reuse of a rotated token revokes the family. |
+| POST | `/api/auth/logout` | Session cookie (optional) | none | `204`, clears cookie, revokes family | Idempotent success even if already signed out. |
+| GET | `/api/auth/me` | Auth | none | `200 { data: { user, memberships, unreadCount } }` | `401` if session invalid. `user` has id/name/email/isDemo; memberships include org id/name/slug/isDemoWorkspace/role. No password/token hashes. |
+| PATCH | `/api/auth/me` | Auth | `{ name }` | `200 { data: { user, memberships, unreadCount } }` | `400` validation. Profile name only in MVP. |
+
+`User` DTO: `{ id, name, email, isDemo, createdAt }`. `Membership` DTO: `{ organizationId, organizationName, organizationSlug, isDemoWorkspace, role }`.
+
+## 4. Organizations, members and labels
+
+| Method | Path | Access | Request / rules | Success | Errors |
+|---|---|---|---|---|---|
+| GET | `/api/organizations` | Auth | Caller's memberships, ordered by name | `200 { data: Membership[] }` | `401` |
+| POST | `/api/organizations` | Auth | `{ name }` → slug generated; creator becomes `OWNER` in transaction; user must not already have an org with same slug (append suffix) | `201 { data: OrganizationDetail }` | `400` |
+| GET | `/api/organizations/:id` | Org member | Detail with caller role/capabilities and summary counts | `200 { data: { id, name, slug, isDemoWorkspace, createdAt, role, capabilities, counts } }` | `404` non-member |
+| PATCH | `/api/organizations/:id` | Owner/Admin | `{ name? }`; demo guard blocks | `200 { data: OrganizationDetail }` | `403`, `403 DEMO_RESTRICTED`, `404` |
+| GET | `/api/organizations/:id/members` | Org member | Roster with user summary, role, joinedAt; ordered by name | `200 { data: Member[] , meta }` | `404` non-member |
+| POST | `/api/organizations/:id/members` | Owner/Admin | `{ email, role }` where role is ADMIN/MANAGER/DEVELOPER/VIEWER (not OWNER); target must be an existing registered user; demo guard blocks | `201 { data: Member }` | `404` no user with email; `409` already member; `403` Admin trying OWNER; `403 DEMO_RESTRICTED` |
+| PATCH | `/api/organizations/:id/members/:userId` | Owner/Admin | `{ role }`; only Owner can grant/revoke OWNER; cannot demote last Owner; demo guard blocks | `200 { data: Member }` | `403 FORBIDDEN`; `422 BUSINESS_RULE` last Owner; `404` |
+| DELETE | `/api/organizations/:id/members/:userId` | Owner/Admin | Transaction: remove project memberships in org, unassign issues, delete membership; cannot remove last Owner; removing an Owner requires caller Owner; demo guard blocks | `204` | `403`, `422 BUSINESS_RULE`, `404` |
+| GET | `/api/organizations/:id/labels` | Org member | All labels for org, ordered by name | `200 { data: Label[] }` | `404` |
+| POST | `/api/organizations/:id/labels` | Manager+ | `{ name, color }` (`#RRGGBB`); unique name per org; demo guard blocks | `201 { data: Label }` | `409` duplicate; `403` |
+| PATCH | `/api/labels/:id` | Manager+ in label org | `{ name?, color? }`; demo guard blocks | `200 { data: Label }` | `409`, `403`, `404` |
+| DELETE | `/api/labels/:id` | Manager+ in label org | Detaches from issues (cascade join rows); demo guard blocks | `204` | `403`, `404` |
+
+`Member` DTO: `{ userId, name, email, role, joinedAt }`. `Label` DTO: `{ id, name, color, createdAt, updatedAt }`. Organization-level management actions are not written to issue Activity in the MVP (Activity is issue/project work history); this is recorded as a known scope choice.
+
+## 5. Projects
+
+| Method | Path | Access | Request / rules | Success | Errors |
+|---|---|---|---|---|---|
+| GET | `/api/projects` | Auth | Query: `organizationId` (required), `status?`, `q?`, `includeArchived?` (default false), `page?`, `pageSize?`, `sort?` (`name|createdAt|targetDate|updatedAt`), `order?`. Returns only projects caller can read (Owner/Admin all; others explicit memberships). | `200 { data: ProjectSummary[], meta }` | `400`; `404` org non-member |
+| POST | `/api/projects` | Manager+ (org) | `{ organizationId, key, name, description?, status? (PLANNED|ACTIVE|ON_HOLD|COMPLETED; not ARCHIVED), startDate?, targetDate?, memberIds? }`; key uppercase 2–6 chars, immutable, unique per org; targetDate ≥ startDate; creator auto-added as project member; memberIds must be org members; demo guard blocks | `201 { data: ProjectDetail }` | `400`, `409` key exists, `404` org/member missing, `403` |
+| GET | `/api/projects/:id` | Project read | Detail: fields, creator, members, progress + status counts, active sprint summary, capabilities | `200 { data: ProjectDetail }` | `404` not visible |
+| PATCH | `/api/projects/:id` | Project manage (restore: Owner/Admin) | `{ name?, description?, status? (non-ARCHIVED), startDate?, targetDate? }`. For a non-archived project: Project manage may edit. For an archived project: only Owner/Admin may send a sole `{ status: <non-archived> }` change to restore it (clears `archivedAt`); any other edit returns `409 PROJECT_ARCHIVED`; demo guard blocks. | `200 { data: ProjectDetail }` | `409 PROJECT_ARCHIVED`, `403`, `404` |
+| DELETE | `/api/projects/:id` | Owner/Admin | Soft archive (`status=ARCHIVED`, `archivedAt=now`); idempotent, including when already archived; demo guard blocks | `204` | `403`, `404` |
+| GET | `/api/projects/:id/members` | Project read | Project members (explicit `ProjectMember` rows) with user summary and addedAt | `200 { data: ProjectMember[] }` | `404` |
+| POST | `/api/projects/:id/members` | Project manage | `{ userIds: string[] }` (1–50 UUIDs); each must be an org member; transaction; users already in the project are ignored idempotently and all requested rows are returned; demo guard blocks | `201 { data: ProjectMember[] }` | `404` user not in org, `403`, `404` |
+| DELETE | `/api/projects/:id/members/:userId` | Project manage | Transaction: unassign their issues in this project; remove membership; project creator cannot be removed; demo guard blocks | `204` | `422 BUSINESS_RULE` creator, `403`, `404` |
+
+`ProjectSummary`: `{ id, key, name, description, status, startDate, targetDate, archivedAt, createdAt, updatedAt, progress: { totalIssues, doneIssues, percent }, activeSprint: { id, name, endDate } | null, memberCount }`.
+`ProjectDetail` extends summary with `createdBy`, `members`, `statusCounts: Record<IssueStatus, number>`, `capabilities: { canEdit, canManageMembers, canArchive, canRestore, canCreateIssue, canManageSprints, canManageLabels }`.
+
+**Progress calculation:** `doneIssues / totalIssues` over non-deleted issues in the project; `percent` rounded to nearest integer; zero issues → `{ totalIssues: 0, doneIssues: 0, percent: 0 }`.
+
+## 6. Issues, board and transitions
+
+### 6.1 Endpoints
+
+| Method | Path | Access | Request / rules | Success | Errors |
+|---|---|---|---|---|---|
+| GET | `/api/issues` | Auth + project/org scope | Query: `projectId?` or `organizationId?` (at least one; both must agree), `q?`, `status?` (comma-separated or repeated), `priority?`, `type?`, `assigneeId?` (UUID or `unassigned`), `sprintId?` (UUID, `none`, or `active`), `labelIds?` (comma-separated; AND semantics), `sort?` (`createdAt|updatedAt|priority|dueDate|number`), `order?` (`asc|desc`), `page?`, `pageSize?`. Scope limited to accessible projects; soft-deleted excluded. | `200 { data: IssueSummary[], meta }` | `400`; `404` if project not visible/org non-member |
+| POST | `/api/issues` | Project write | `{ projectId, title, description?, type, priority, status? (non-Done, default BACKLOG), assigneeId?, sprintId?, labelIds?, dueDate?, estimate? }`; reporter = actor; assignee project member; sprint same project; labels same org; project not archived; demo guard allows | `201 { data: IssueDetail }` | `400`, `404` reference not visible, `409 PROJECT_ARCHIVED`, `422 BUSINESS_RULE` assignee not project member, `403` |
+| GET | `/api/issues/:id` | Project read | Detail with project, reporter, assignee, labels, sprint, `capabilities`, `allowedTransitions` | `200 { data: IssueDetail }` | `404` (including soft-deleted) |
+| PATCH | `/api/issues/:id` | Project write | Editable: `title?, description?, type?, priority?, assigneeId? (null allowed), sprintId? (null allowed), labelIds?, dueDate? (null allowed), estimate? (null allowed)`. `status`, `reporterId`, `number`, `projectId` rejected. Records field-diff activity, assignment notification, snapshot update when estimate/sprint changes. Demo guard allows. | `200 { data: IssueDetail }` | `400`; `409 PROJECT_ARCHIVED`; `422 BUSINESS_RULE`; `403`; `404` |
+| DELETE | `/api/issues/:id` | Owner/Admin | Soft delete (`deletedAt=now`), activity `issue_deleted`, active-sprint snapshot update; demo guard blocks | `204` | `403`, `404`, `409 PROJECT_ARCHIVED` |
+| POST | `/api/issues/:id/transitions` | Project write | `{ toStatus }`; matrix validation; same-state no-op; updates `status`/`completedAt`; writes `status_changed` activity and snapshot atomically; demo guard allows | `200 { data: IssueDetail }` | `422 INVALID_TRANSITION` with `details.allowed`; `409 PROJECT_ARCHIVED`; `403`; `404` |
+| GET | `/api/projects/:id/board` | Project read | Query: `sprint?` (`active|backlog|<sprintId>`), default all issues in project. Returns `{ columns: { BACKLOG: IssueCard[], TODO: ..., IN_PROGRESS: ..., IN_REVIEW: ..., DONE: ... }, meta: { counts, doneTruncated, sprintFilter } }`. Done column capped to 50 most recently completed; other columns ordered priority (Urgent→Low), then updatedAt desc, id. | `200 { data: Board }` | `400`; `404` |
+| GET | `/api/projects/:id/activity` | Project read | `page?`, `pageSize?`; project-scoped activity newest first, includes actor, issue summary and `isSeeded` | `200 { data: ActivityItem[], meta }` | `404` |
+
+`IssueCard`: `{ id, identifier, projectKey, number, title, type, status, priority, assignee: { id, name } | null, labels: Label[], dueDate, estimate, isOverdue }`.
+`IssueSummary` adds `createdAt, updatedAt, completedAt`, `reporter` and `sprint: { id, name, status } | null`.
+`IssueDetail` adds `description, project: { id, key, name, status }, reporter, sprint, deletedAt: null, capabilities: { canEdit, canTransition, canDelete, canComment }, allowedTransitions: IssueStatus[]`.
+
+### 6.2 Transition matrix
+
+| From | Allowed targets |
+|---|---|
+| `BACKLOG` | `TODO` |
+| `TODO` | `BACKLOG`, `IN_PROGRESS` |
+| `IN_PROGRESS` | `TODO`, `IN_REVIEW` |
+| `IN_REVIEW` | `IN_PROGRESS`, `DONE` |
+| `DONE` | `IN_PROGRESS` (reopen; clears `completedAt`) |
+
+Same state → `200` with unchanged issue and no activity. Any other target → `422 INVALID_TRANSITION`, including `details: { from, to, allowed }`. Reaching `DONE` always happens through this endpoint; new issues cannot start as Done.
+
+### 6.3 Examples
+
+```jsonc
+// PATCH /api/issues/:id/transitions  (invalid)
+// → 422
+{
+  "error": {
+    "code": "INVALID_TRANSITION",
+    "message": "Cannot move an issue from TODO to DONE.",
+    "details": { "from": "TODO", "to": "DONE", "allowed": ["BACKLOG", "IN_PROGRESS"] },
+    "requestId": "req_01..."
+  }
+}
+```
+
+```jsonc
+// GET /api/projects/:id/board  (abridged)
+{
+  "data": {
+    "columns": {
+      "BACKLOG": [/* IssueCard[] */],
+      "TODO": [],
+      "IN_PROGRESS": [],
+      "IN_REVIEW": [],
+      "DONE": []
+    },
+    "meta": { "counts": { "BACKLOG": 12, "TODO": 5, "IN_PROGRESS": 4, "IN_REVIEW": 2, "DONE": 18 }, "doneTruncated": false, "sprintFilter": "all" }
+  }
+}
+```
+
+## 7. Comments, activity and notifications
+
+| Method | Path | Access | Request / rules | Success | Errors |
+|---|---|---|---|---|---|
+| GET | `/api/issues/:id/comments` | Project read | `page?`, `pageSize?` (max 100); ordered oldest→newest (`createdAt ASC, id ASC`); meta includes total. | `200 { data: Comment[], meta }` | `404` |
+| POST | `/api/issues/:id/comments` | Project write | `{ body }` 1–5000 chars trimmed non-empty; plain text; project not archived; demo guard allows. Transaction inserts comment, `comment_added` activity, notifications to reporter/assignee/other commenters excluding actor, deduplicated by user. | `201 { data: Comment }` | `400`, `409 PROJECT_ARCHIVED`, `403`, `404` |
+| GET | `/api/issues/:id/activity` | Project read | `page?`, `pageSize?`; newest first (`createdAt DESC, id DESC`); DTO: `{ id, type, metadata, isSeeded, createdAt, actor: { id, name } | null, issue?: { id, identifier, title } }` | `200 { data: ActivityItem[], meta }` | `404` |
+| GET | `/api/notifications` | Auth | `unreadOnly?`, `organizationId?`, `page?`, `pageSize?`; caller's notifications only, newest first; meta includes `unreadCount` | `200 { data: Notification[], meta }` | `400` |
+| GET | `/api/notifications/unread-count` | Auth | none | `200 { data: { unreadCount } }` | `401` |
+| PATCH | `/api/notifications/:id/read` | Recipient | Marks one read (idempotent); other users' IDs → 404 | `200 { data: Notification }` | `404` |
+| POST | `/api/notifications/read-all` | Auth | Optional `{ organizationId? }`; marks only caller's unread notifications read | `200 { data: { updatedCount } }` | `400` |
+
+`Comment`: `{ id, body, isSeeded, createdAt, author: { id, name, isDemo }, issueId }`. `Notification`: `{ id, type, title, body, readAt, isSeeded, createdAt, organizationId, actor: { id, name } | null, issue: { id, identifier, title } | null, project: { id, key, name } | null }`. Demo user may mark only their own notifications read.
+
+## 8. Sprints
+
+| Method | Path | Access | Request / rules | Success | Errors |
+|---|---|---|---|---|---|
+| GET | `/api/projects/:id/sprints` | Project read | Query `status?`; returns list and `meta.velocity: { averageCompletedPoints, completedSprintCount, sprints: [{ id, name, completedAt, completedPoints }] }` (last up to 6 completed) | `200 { data: SprintSummary[], meta }` | `404` |
+| POST | `/api/sprints` | Project manage | `{ projectId, name, goal?, startDate, endDate }`; end ≥ start; created as PLANNED; project not archived; demo guard blocks | `201 { data: SprintDetail }` | `400`; `409 PROJECT_ARCHIVED`; `403`; `404` |
+| GET | `/api/sprints/:id` | Project read | Detail + issues + metrics + `burndown` + capabilities | `200 { data: SprintDetail }` | `404` |
+| PATCH | `/api/sprints/:id` | Project manage | PLANNED: `{ name?, goal?, startDate?, endDate? }` (validated). ACTIVE: `{ goal?, endDate? }` with endDate ≥ startDate and ≥ today. COMPLETED: `409 SPRINT_STATE_INVALID`. Demo guard blocks. | `200 { data: SprintDetail }` | `400`, `409`, `403`, `404` |
+| POST | `/api/sprints/:id/start` | Project manage | PLANNED only; no other ACTIVE sprint in project; startDate ≤ today; sets ACTIVE, `startedAt=now`, baseline `committedPoints`, initial snapshot, `sprint_started` activity. Demo guard blocks. | `200 { data: SprintDetail }` | `409 SPRINT_STATE_INVALID`; `403`; `404` |
+| POST | `/api/sprints/:id/complete` | Project manage | ACTIVE only; captures final snapshot before rollover, sets COMPLETED/`completedAt`/`completedPoints`, writes `sprint_completed`, clears `sprintId` on incomplete issues (status retained) in one transaction. Demo guard blocks. | `200 { data: SprintDetail }` | `409 SPRINT_STATE_INVALID`; `403`; `404` |
+
+`SprintSummary`: `{ id, projectId, name, goal, status, startDate, endDate, startedAt, completedAt, committedPoints, completedPoints, issueCount, doneIssueCount, scopePoints, donePoints, completionPercent }`.
+`SprintDetail` adds `createdBy`, `issues: IssueSummary[]`, `capabilities: { canEdit, canStart, canComplete }`, and `burndown`:
+
+```jsonc
+{
+  "baselinePoints": 34,            // committedPoints at start for ACTIVE/COMPLETED sprints
+  "scopePoints": 34,               // current ACTIVE scope; final snapshot scope for COMPLETED
+  "completedPoints": 21,           // current Done points (ACTIVE) or stored completedPoints (COMPLETED)
+  "remainingPoints": 13,
+  "ideal": [{ "date": "2026-12-01", "remainingPoints": 34 }, /* ... to end date, 0 */],
+  "actual": [{ "date": "2026-12-01", "scopePoints": 34, "completedPoints": 0, "remainingPoints": 34 }, /* up to today or completion; never future */]
+}
+```
+
+**Burndown rules:** actual points come only from persisted `SprintSnapshot` rows (carry-forward for missing past days, no invention); ideal line is straight from baseline at start to zero at end and labelled separately. Completed sprints end at `completedAt` date. Active completion % = current Done points / current scope; completed completion % = `completedPoints / committedPoints` (both in points; counts displayed alongside). Velocity uses persisted `completedPoints`.
+
+## 9. Analytics
+
+`GET /api/analytics/overview?organizationId=<uuid>&from=YYYY-MM-DD&to=YYYY-MM-DD`
+
+- Access: caller must be an org member. `from`/`to` optional; defaults last 30 days ending today (UTC); both inclusive; `from <= to`; maximum span 366 days (400 otherwise). If only `to` given, `from = to − 29 days`.
+- Project scope: Owner/Admin = all non-archived org projects; others = non-archived projects where explicit `ProjectMember`. All data is restricted to that scope.
+- Response shape:
+
+```jsonc
+{
+  "data": {
+    "scope": { "organizationId": "...", "from": "2026-12-01", "to": "2026-12-30", "projectIds": ["..."], "projectCount": 5 },
+    "projects": { "total": 5, "active": 4, "byStatus": { "PLANNED": 0, "ACTIVE": 4, "ON_HOLD": 1, "COMPLETED": 0 } },
+    "issues": {
+      "open": 61, "completed": 39, "total": 100,
+      "createdInRange": 28, "completedInRange": 11
+    },
+    "distributions": {
+      "byStatus": { "BACKLOG": 30, "TODO": 14, "IN_PROGRESS": 11, "IN_REVIEW": 6, "DONE": 39 },
+      "byPriority": { "URGENT": 8, "HIGH": 24, "MEDIUM": 44, "LOW": 24 }
+    },
+    "workload": [
+      { "assignee": { "id": "...", "name": "..." }, "openIssues": 5, "openPoints": 14 },
+      { "assignee": null, "openIssues": 4, "openPoints": 9 }
+    ],
+    "sprint": {
+      "active": { "id": "...", "projectId": "...", "projectName": "...", "name": "...", "endDate": "2027-01-08", "scopePoints": 34, "completedPoints": 21, "remainingPoints": 13, "completionPercent": 62 },
+      "latestCompleted": { "id": "...", "name": "...", "completedAt": "...", "committedPoints": 32, "completedPoints": 28 },
+      "velocity": { "averageCompletedPoints": 26.5, "completedSprintCount": 4, "sprints": [/* ... */] }
+    },
+    "recentActivity": [/* ActivityItem[] with issue refs, max 10, within range */]
+  }
+}
+```
+
+- **Current snapshot (not date-filtered):** projects, issues.open/completed/total, distributions, workload, sprint/velocity. Archived projects and soft-deleted issues are excluded.
+- **Date range:** `createdInRange` counts non-deleted issues created within `[from, to]` in scope; `completedInRange` counts `status_changed` activity rows whose metadata `to = DONE` within range (transitions to Done); `recentActivity` is filtered to the range. Headline cards and UI labels make the distinction explicit.
+- Workload groups current open (non-Done, non-deleted) issues in scope by assignee. Rows are returned for assignees with at least one open issue in accessible projects, plus an unassigned bucket (`assignee: null`) only when at least one open issue is unassigned. Users with zero open issues are omitted. `openPoints` sums `estimate` (null estimates count as 0).
+- Empty accessible project scope returns zeros/empty arrays with `scope.projectCount = 0` (never leaks data); UI shows an explicit empty state.
+
+## 10. System endpoints
+
+| Method | Path | Access | Response |
+|---|---|---|---|
+| GET | `/api/health` | Public | `200 { data: { status: "ok", version, commit, uptimeSeconds, timestamp } }`; no DB dependency; no secrets. |
+| GET | `/api/ready` | Public | `200 { data: { status: "ready", checks: { database: "up" } } }` or `503 { error: { code: "SERVICE_UNAVAILABLE", message: "Service is not ready.", details: { checks: { database: "down" } } } }`. Runs a real DB query. |
+| GET | `/api/openapi.json` | Public | OpenAPI 3.1 document generated from shared Zod schemas and route metadata. |
+| GET | `/api/docs` | Public | Swagger UI rendering the OpenAPI document (self-contained assets or CDN-free if practical). |
+
+## 11. Rate limits (initial)
+
+| Route group | Window | Limit (per key) | Key |
+|---|---|---|---|
+| Login/demo | 15 min | 20 attempts (tunable via env) | hashed IP |
+| Register/refresh | 15 min | 30 requests | hashed IP |
+| Demo login | 15 min | 20 requests | hashed IP |
+| Mutating API (non-GET) | 1 min | 120 requests (demo/authenticated user) | user id + route group |
+| Comment creation | 1 min | 20 comments | user id |
+
+Exact values are configurable in Step 11 and documented in OpenAPI; limits return `429 RATE_LIMITED` with `Retry-After`.
+
+## 12. OpenAPI and documentation completion (Step 11)
+
+- Every route declares method, path, summary, access/permission, request/response schemas, success status and error responses. `/api/openapi.json` is generated from the same schemas used at runtime; a test asserts every registered route is present.
+- This document is updated with final examples, headers and pagination defaults where implementation details differ; differences are recorded in `DECISIONS.md`.
+- Frontend route map and UX states live in `DEVELOPMENT_PLAN.md` and `plan.md`.
