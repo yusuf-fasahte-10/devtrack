@@ -102,6 +102,9 @@ jobs:
         run: |
           set -o pipefail
           if ! pnpm test:integration 2>&1 | tee integration.log; then
-            tail -n 80 integration.log | sed 's/^/::error::/'
+            echo "::error::LOG lines=$(wc -l < integration.log) bytes=$(wc -c < integration.log)"
+            base64 -w 0 integration.log | fold -w 5000 | while IFS= read -r chunk; do
+              echo "::error::B64:$chunk"
+            done
             exit 1
           fi
