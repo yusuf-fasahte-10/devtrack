@@ -7,7 +7,7 @@
 | Milestone | Steps | Status | Notes |
 |---|---|---|---|
 | M0 — Foundation | 1–2 | ✅ Complete | Steps 1–2 complete; walking skeleton live at <https://devtrack-xi-umber.vercel.app>; CI green |
-| M1 — Auth + tenancy | 3–5, 13 | ⬜ Not started | |
+| M1 — Auth + tenancy | 3–5, 13 | 🟡 In progress | Step 3 complete (schema/migrations/test DB); Step 4 next |
 | M2 — Projects + issues | 6–7, 14–15 | ⬜ Not started | |
 | M3 — Workflow + collaboration | 8–9, 16 | ⬜ Not started | |
 | M4 — Sprints + analytics | 10–11, 17 | ⬜ Not started | |
@@ -17,7 +17,7 @@ Legend: ⬜ not started · 🟡 in progress · ✅ complete · ⛔ blocked
 
 ## Current gate
 
-**Next action:** Step 3 — database schema, migrations and test database (M1), to be started in a **fresh session** (this session is compacting). The Step 2 hard gate **passed** (public HTTPS SPA + API + real Neon readiness; GitHub Actions CI green). All Step 2 known issues are now resolved or classified as intentional later-step work: Vercel Git auto-deploy is connected to `yusuf-fasahte-10/devtrack` (Production Branch `main`) and verified by a push-to-deploy; local default shell now reports Node `v22.19.0` and pnpm `10.34.10`; `sslmode` warnings are fixed; Neon monitoring cadence is corrected in the docs/plan. See `DEPLOYMENT.md` §5/§6/§10 and the follow-up evidence below.
+**Next action:** Step 4 — API foundation, auth and rotating sessions (M1). Step 3 is complete: full Prisma schema + migration `20261230000000_init` applied to Neon `dev`/`test`/`main`, raw-SQL constraints (including one-Active-sprint partial unique index and 12 check constraints) verified by integration tests, test database harness and CI `integration` job (PostgreSQL 18 service) added. Step 2 remains complete and live at <https://devtrack-xi-umber.vercel.app>. See Step 3 evidence and `DATABASE_DESIGN.md` §9.
 
 ---
 
@@ -42,14 +42,14 @@ Legend: ⬜ not started · 🟡 in progress · ✅ complete · ⛔ blocked
 
 **Step 2 verification:** ✅ <https://devtrack-xi-umber.vercel.app> serves the SPA and renders live API health + DB readiness (headless Chrome DOM: `Healthy`, `Ready`, `Database responded to SELECT 1.`); `/api/health` and `/api/ready` return 200 over public HTTPS; GitHub Actions CI green; no secrets committed. Full commands/results below.
 
-## Step 3 — Database schema, migrations and test database ⬜
+## Step 3 — Database schema, migrations and test database ✅
 
-- [ ] 3.1 Write full Prisma schema (models/enums/relations, package-local client output, pooled vs direct URLs)
-- [ ] 3.2 Add raw-SQL migration objects (partial unique active sprint index, check constraints, verify indexes)
-- [ ] 3.3 Apply migrations to dev/test/prod, verify fresh DB migrate, update DATABASE_DESIGN.md
-- [ ] 3.4 Test database harness (`TEST_DATABASE_URL`, reset helper, CI Postgres service, DB smoke test)
+- [x] 3.1 Write full Prisma schema (15 models, 6 enums, relations, package-local client output, pooled runtime vs direct migration URLs)
+- [x] 3.2 Add raw-SQL migration objects (partial unique active sprint index, 12 check constraints, all documented indexes verified)
+- [x] 3.3 Apply migrations to dev/test/prod from empty branches, verify migration status up to date, update DATABASE_DESIGN.md
+- [x] 3.4 Test database harness (`TEST_DATABASE_URL`, production-refusal guard, reset helper, CI Postgres 18 service, DB smoke/constraint tests)
 
-**Step 3 verification (pending):** fresh DB migrations clean; constraint violations rejected; deployed `/api/ready` healthy.
+**Step 3 verification:** ✅ `20261230000000_init` applied cleanly to fresh empty Neon `dev`/`test`/`main` branches; `migrate status` up to date on all three; Prisma diff from migrated dev schema is empty (no drift); integration tests 12/12 verify tables/indexes/checks/uniques/reset and reject second ACTIVE sprint, negative estimate, bad snapshot math, invalid dates/color/body; `pnpm lint`, `format:check`, `typecheck`, `test` (9), `build` pass; deployed `/api/ready` returns 200 `database: up`. Full evidence below.
 
 ## Step 4 — API foundation, auth and rotating sessions ⬜
 
@@ -308,4 +308,36 @@ Legend: ⬜ not started · 🟡 in progress · ✅ complete · ⛔ blocked
 
 **Files changed in follow-up:** `.env.example`, docs `DEPLOYMENT.md`, `README.md`, `ARCHITECTURE.md`, `DEVELOPMENT_PLAN.md`, `plan.md`, `DECISIONS.md`, `TASKS.md` (plus ignored local `.env`/`.env.neon` URL parameters).
 
-**Next:** start **Step 3 — database schema, migrations and test database** in a fresh session: replace the placeholder Prisma schema with the full data model, add raw-SQL constraints/indexes, apply migrations to `dev`/`test`/`main` from scratch, and build the test database harness (local Neon `test` + CI Postgres service).
+**Next:** Step 3 — database schema, migrations and test database.
+
+### Step 3 — 2026-12-30
+
+**Scope:** Full PostgreSQL data model (`DATABASE_DESIGN.md` §3–4), checked-in initial migration with raw-SQL constraints/indexes, apply to Neon `dev`/`test`/`main`, and test database harness + CI integration job. No domain API routes yet (Step 4).
+
+| Command / check | Outcome |
+|---|---|
+| `pnpm db:generate` (after replacing placeholder schema) | First pass revealed Prisma scalar typo (`Integer` → `Int`) and a misplaced self-relation back-reference; both fixed. Final `prisma generate` succeeded (Prisma 7.10.1) into `apps/server/src/generated/prisma`; `prisma validate` reports schema valid. |
+| `prisma migrate diff --from-empty --to-schema prisma/schema.prisma --script` | Generated deterministic SQL for all tables/enums/indexes/FKs into `apps/server/prisma/migrations/20261230000000_init/migration.sql` (427 lines before raw-SQL additions). |
+| Raw-SQL section appended to migration | Added partial unique index `Sprint_one_active_per_project_key` (`("projectId") WHERE "status" = 'ACTIVE'`) and 12 named check constraints: Project issueCounter/key format/dates; Label hex color; Issue number positive/estimate 0–100; Sprint dates/committed/completed points non-negative; SprintSnapshot points non-negative/remaining matches; Comment body length 1–5000. |
+| `pnpm db:migrate:deploy` (Neon `dev`, `DIRECT_URL`) | Applied `20261230000000_init` to empty dev branch. |
+| `DIRECT_URL=$TEST_DIRECT_URL pnpm db:migrate:deploy` (Neon `test`) | Applied `20261230000000_init` to empty test branch. |
+| `DIRECT_URL=$NEON_MAIN_DIRECT_URL pnpm db:migrate:deploy` (Neon `main`) | Applied `20261230000000_init` to empty production branch (before any code deploy; skeleton app remains compatible). |
+| `prisma migrate status` on dev / test / main | All three: **"Database schema is up to date!"** (1 migration). |
+| `prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --script` | **"-- This is an empty migration."** — raw-SQL objects are ignored by Prisma diff (no drift / accidental drops). |
+| `pnpm test:integration` (Neon test branch) | **12/12 passed** (2 test files, 76.37 s): existing 2 readiness tests + 10 new DB tests covering 15 domain tables + `_prisma_migrations`, no `ServicePing`, all expected indexes incl. partial active-sprint index, all check constraints installed, reset truncates domain tables while preserving migration history, duplicate email/project-key/issue-number/label-name rejected (key allowed in another org), one ACTIVE sprint per project (planned/completed unrestricted, slot freed after completion), invalid sprint dates/points/snapshot math rejected, invalid project/label/issue/comment values rejected, boundary values (dates equal, points 0/100, snapshot 0/0/0 and 10/10/0, body 1/5000) accepted. |
+| `pnpm lint` | Passed, exit 0. |
+| `pnpm format:check` | Initially flagged `tests/integration/helpers/database.ts`; formatted with Prettier, then passed ("All matched files use Prettier code style!"). |
+| `pnpm typecheck` | Passed, exit 0 (shared/server/web/root). |
+| `pnpm test` | **9/9 passed** (server 7 unit, web 2 unit) — unchanged. |
+| `pnpm build` | Passed (shared/server/web; web JS 226.54 kB gzip 70.84 kB). |
+| Public `GET https://devtrack-xi-umber.vercel.app/api/ready` | **200** `{"data":{"status":"ready","checks":{"database":"up"}}}` after production migration. |
+| CI integration job | Added `integration` job to `.github/workflows/ci.yml`: `postgres:18` service (`devtrack_test`), job-level `TEST_DATABASE_URL`/`TEST_DIRECT_URL`, step `DIRECT_URL=${{ env.TEST_DIRECT_URL }} pnpm db:migrate:deploy`, then `pnpm test:integration`. Run result recorded in follow-up below. |
+
+**Files added/changed in Step 3:** `apps/server/prisma/schema.prisma` (replaced placeholder), `apps/server/prisma/migrations/20261230000000_init/migration.sql`, `apps/server/tests/integration/helpers/database.ts`, `apps/server/tests/integration/database.integration.test.ts`, `apps/server/tests/integration/ready.integration.test.ts` (uses shared helper), `.github/workflows/ci.yml`, docs `DATABASE_DESIGN.md`, `TASKS.md`, `DEPLOYMENT.md`, `DEVELOPMENT_PLAN.md`, `README.md`, `DECISIONS.md`.
+
+**Known issues / carry-forward:**
+- `ServicePing` placeholder model removed; production schema now has the full domain tables. `pnpm db:seed` remains a Step 12 placeholder; `pnpm test:e2e` remains a Step 19 stub.
+- CI integration job runs on the next push/PR and will be recorded below; local integration tests use Neon `test` branch and are slower (~76 s due to per-test truncation/network round trips; CI local Postgres service should be much faster).
+- Step 4 auth/API code has not started; `RateLimitBucket`, `RefreshToken` and all domain tables are ready for it.
+
+**Next:** Step 4 — API foundation, auth and rotating sessions (M1).

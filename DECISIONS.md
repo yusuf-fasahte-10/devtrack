@@ -175,5 +175,6 @@
 | Vercel project + Neon project, region pairing, live URLs | Step 2 | ✅ `devtrack` on Vercel (`iad1`) + Neon (`aws-us-east-1`); <https://devtrack-xi-umber.vercel.app> |
 | Exact Vercel runtime/function limits and Prisma bundling approach | Step 2 spike | ✅ Node `nodejs22.x`, 2.4 MB function, Prisma 7 package-local client traced; limits in `DEPLOYMENT.md` §2 |
 | Vercel Git auto-deploy connection (GitHub Login Connection) | Before relying on push-to-deploy (optional for Step 3) | ✅ Connected 2026-12-30 — repo `yusuf-fasahte-10/devtrack`, Production Branch `main`; push-to-deploy verified |
+| Schema, migrations and test database harness | Step 3 | ✅ Done — full Prisma 7 schema, migration `20261230000000_init` with raw-SQL partial unique index/checks applied to `dev`/`test`/`main`; test helper resets domain tables while preserving `_prisma_migrations`; CI uses `postgres:18` service; `prisma migrate diff` from dev to schema is empty (no drift) |
 | Optional monitoring accounts (Sentry/UptimeRobot) | Step 20 | Optional; use `/api/health` every 5 min + `/api/ready` hourly (5-min `/api/ready` polling exceeds Neon Free's 100 CU-hours/project/month) |
 | Real-time collaboration, invitations, mentions, dark mode | Post-MVP | Deferred |

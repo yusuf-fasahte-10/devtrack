@@ -1,23 +1,13 @@
-import { PrismaPg } from '@prisma/adapter-pg';
-import { PrismaClient } from '../../src/generated/prisma/client.js';
-import '../../src/config/env.js';
 import request from 'supertest';
 import { afterAll, describe, expect, it } from 'vitest';
 import { createApp } from '../../src/app.js';
 import pino from 'pino';
+import { closeTestDatabase, getTestPrisma } from './helpers/database.js';
 
-const testDatabaseUrl = process.env.TEST_DATABASE_URL;
-
-if (!testDatabaseUrl) {
-  throw new Error('TEST_DATABASE_URL must be set for integration tests.');
-}
-
-const prisma = new PrismaClient({
-  adapter: new PrismaPg({ connectionString: testDatabaseUrl, connectionTimeoutMillis: 10_000 }),
-});
+const prisma = getTestPrisma();
 
 afterAll(async () => {
-  await prisma.$disconnect();
+  await closeTestDatabase();
 });
 
 describe('Neon test branch readiness (integration)', () => {

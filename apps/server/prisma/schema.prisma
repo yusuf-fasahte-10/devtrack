@@ -1,5 +1,7 @@
-// DevTrack Prisma schema (Step 2 walking skeleton).
-// The complete data model from DATABASE_DESIGN.md replaces this placeholder in Step 3.
+// DevTrack Prisma schema — complete data model from DATABASE_DESIGN.md (Step 3).
+// Raw-SQL constraints/indexes (partial unique active sprint index, check
+// constraints) live in prisma/migrations. Runtime uses the pooled DATABASE_URL;
+// migrations/seed use the direct DIRECT_URL via prisma.config.ts.
 
 generator client {
   provider = "prisma-client"
@@ -10,9 +12,354 @@ datasource db {
   provider = "postgresql"
 }
 
-/// Temporary model so Prisma Client can be generated for the Step 2 readiness
-/// probe (`SELECT 1`). No migration has been created for it; Step 3 defines the
-/// real schema and migrations.
-model ServicePing {
-  id String @id @default(uuid())
+enum OrgRole {
+  OWNER
+  ADMIN
+  MANAGER
+  DEVELOPER
+  VIEWER
+}
+
+enum ProjectStatus {
+  PLANNED
+  ACTIVE
+  ON_HOLD
+  COMPLETED
+  ARCHIVED
+}
+
+enum IssueType {
+  FEATURE
+  BUG
+  IMPROVEMENT
+  TASK
+  TECH_DEBT
+}
+
+enum IssueStatus {
+  BACKLOG
+  TODO
+  IN_PROGRESS
+  IN_REVIEW
+  DONE
+}
+
+enum IssuePriority {
+  URGENT
+  HIGH
+  MEDIUM
+  LOW
+}
+
+enum SprintStatus {
+  PLANNED
+  ACTIVE
+  COMPLETED
+}
+
+// ---------------------------------------------------------------------------
+// Identity and access
+// ---------------------------------------------------------------------------
+
+model User {
+  id           String   @id @default(uuid()) @db.Uuid
+  name         String
+  email        String   @unique
+  passwordHash String
+  isDemo       Boolean  @default(false)
+  createdAt    DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime @updatedAt @db.Timestamptz(3)
+
+  organizationMembers OrganizationMember[]
+  projectMembers      ProjectMember[]      @relation("ProjectMemberUser")
+  projectMembersAdded ProjectMember[]      @relation("ProjectMemberAddedBy")
+  projectsCreated     Project[]            @relation("ProjectCreatedBy")
+  reportedIssues      Issue[]              @relation("IssueReporter")
+  assignedIssues      Issue[]              @relation("IssueAssignee")
+  sprintsCreated      Sprint[]             @relation("SprintCreatedBy")
+  comments            Comment[]
+  activities          Activity[]
+  refreshTokens       RefreshToken[]       @relation("RefreshTokenUser")
+  notifications       Notification[]       @relation("NotificationRecipient")
+  triggeredEvents     Notification[]       @relation("NotificationActor")
+}
+
+model Organization {
+  id              String   @id @default(uuid()) @db.Uuid
+  name            String
+  slug            String   @unique
+  isDemoWorkspace Boolean  @default(false)
+  createdAt       DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime @updatedAt @db.Timestamptz(3)
+
+  members       OrganizationMember[]
+  projects      Project[]
+  labels        Label[]
+  issues        Issue[]
+  sprints       Sprint[]
+  comments      Comment[]
+  activities    Activity[]
+  notifications Notification[]
+}
+
+model OrganizationMember {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @db.Uuid
+  userId         String   @db.Uuid
+  role           OrgRole
+  createdAt      DateTime @default(now()) @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, userId])
+  @@index([userId])
+}
+
+model RefreshToken {
+  id              String    @id @default(uuid()) @db.Uuid
+  userId          String    @db.Uuid
+  tokenHash       String    @unique
+  familyId        String    @db.Uuid
+  expiresAt       DateTime  @db.Timestamptz(3)
+  familyExpiresAt DateTime  @db.Timestamptz(3)
+  revokedAt       DateTime? @db.Timestamptz(3)
+  replacedById    String?   @db.Uuid
+  lastUsedAt      DateTime? @db.Timestamptz(3)
+  createdAt       DateTime  @default(now()) @db.Timestamptz(3)
+
+  user       User           @relation("RefreshTokenUser", fields: [userId], references: [id], onDelete: Cascade)
+  replacedBy RefreshToken?  @relation("RefreshTokenReplacement", fields: [replacedById], references: [id], onDelete: SetNull)
+  replaces   RefreshToken[] @relation("RefreshTokenReplacement")
+
+  @@index([userId, expiresAt])
+  @@index([familyId])
+}
+
+model RateLimitBucket {
+  key     String   @id
+  count   Int  @default(0)
+  resetAt DateTime @db.Timestamptz(3)
+}
+
+// ---------------------------------------------------------------------------
+// Projects and labels
+// ---------------------------------------------------------------------------
+
+model Project {
+  id             String        @id @default(uuid()) @db.Uuid
+  organizationId String        @db.Uuid
+  key            String
+  name           String
+  description    String        @default("")
+  status         ProjectStatus @default(PLANNED)
+  startDate      DateTime?     @db.Date
+  targetDate     DateTime?     @db.Date
+  createdById    String        @db.Uuid
+  issueCounter   Int       @default(0)
+  archivedAt     DateTime?     @db.Timestamptz(3)
+  createdAt      DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime      @updatedAt @db.Timestamptz(3)
+
+  organization  Organization   @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  createdBy     User           @relation("ProjectCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  members       ProjectMember[]
+  issues        Issue[]
+  sprints       Sprint[]
+  activities    Activity[]
+  notifications Notification[]
+
+  @@unique([organizationId, key])
+  @@index([organizationId, status])
+  @@index([organizationId, archivedAt])
+}
+
+model ProjectMember {
+  id        String   @id @default(uuid()) @db.Uuid
+  projectId String   @db.Uuid
+  userId    String   @db.Uuid
+  addedById String?  @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user    User    @relation("ProjectMemberUser", fields: [userId], references: [id], onDelete: Cascade)
+  addedBy User?   @relation("ProjectMemberAddedBy", fields: [addedById], references: [id], onDelete: SetNull)
+
+  @@unique([projectId, userId])
+  @@index([userId])
+}
+
+model Label {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @db.Uuid
+  name           String
+  color          String
+  createdAt      DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime @updatedAt @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  issues       IssueLabel[]
+
+  @@unique([organizationId, name])
+}
+
+// ---------------------------------------------------------------------------
+// Issues
+// ---------------------------------------------------------------------------
+
+model Issue {
+  id             String        @id @default(uuid()) @db.Uuid
+  organizationId String        @db.Uuid
+  projectId      String        @db.Uuid
+  number         Int
+  title          String
+  description    String        @default("")
+  type           IssueType
+  status         IssueStatus   @default(BACKLOG)
+  priority       IssuePriority @default(MEDIUM)
+  reporterId     String        @db.Uuid
+  assigneeId     String?       @db.Uuid
+  sprintId       String?       @db.Uuid
+  dueDate        DateTime?     @db.Date
+  estimate       Int?
+  completedAt    DateTime?     @db.Timestamptz(3)
+  deletedAt      DateTime?     @db.Timestamptz(3)
+  createdAt      DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime      @updatedAt @db.Timestamptz(3)
+
+  organization  Organization   @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  project       Project        @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  reporter      User           @relation("IssueReporter", fields: [reporterId], references: [id], onDelete: Restrict)
+  assignee      User?          @relation("IssueAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+  sprint        Sprint?        @relation(fields: [sprintId], references: [id], onDelete: SetNull)
+  labels        IssueLabel[]
+  comments      Comment[]
+  activities    Activity[]
+  notifications Notification[]
+
+  @@unique([projectId, number])
+  @@index([organizationId, status])
+  @@index([projectId, status])
+  @@index([assigneeId])
+  @@index([sprintId])
+  @@index([organizationId, updatedAt])
+  @@index([projectId, deletedAt])
+}
+
+model IssueLabel {
+  issueId String @db.Uuid
+  labelId String @db.Uuid
+
+  issue Issue @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  label Label @relation(fields: [labelId], references: [id], onDelete: Cascade)
+
+  @@id([issueId, labelId])
+  @@index([labelId])
+}
+
+model Sprint {
+  id              String       @id @default(uuid()) @db.Uuid
+  organizationId  String       @db.Uuid
+  projectId       String       @db.Uuid
+  name            String
+  goal            String       @default("")
+  startDate       DateTime     @db.Date
+  endDate         DateTime     @db.Date
+  status          SprintStatus @default(PLANNED)
+  startedAt       DateTime?    @db.Timestamptz(3)
+  completedAt     DateTime?    @db.Timestamptz(3)
+  committedPoints Int?
+  completedPoints Int?
+  createdById     String       @db.Uuid
+  createdAt       DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime     @updatedAt @db.Timestamptz(3)
+
+  organization Organization     @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  project      Project          @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  createdBy    User             @relation("SprintCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  issues       Issue[]
+  snapshots    SprintSnapshot[]
+
+  @@index([projectId, status])
+}
+
+model SprintSnapshot {
+  id              String   @id @default(uuid()) @db.Uuid
+  sprintId        String   @db.Uuid
+  snapshotDate    DateTime @db.Date
+  scopePoints     Int
+  completedPoints Int
+  remainingPoints Int
+  capturedAt      DateTime @default(now()) @db.Timestamptz(3)
+
+  sprint Sprint @relation(fields: [sprintId], references: [id], onDelete: Cascade)
+
+  @@unique([sprintId, snapshotDate])
+}
+
+// ---------------------------------------------------------------------------
+// Collaboration and notifications
+// ---------------------------------------------------------------------------
+
+model Comment {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @db.Uuid
+  issueId        String   @db.Uuid
+  authorId       String   @db.Uuid
+  body           String
+  isSeeded       Boolean  @default(false)
+  createdAt      DateTime @default(now()) @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  issue        Issue        @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  author       User         @relation(fields: [authorId], references: [id], onDelete: Restrict)
+
+  @@index([issueId, createdAt])
+}
+
+model Activity {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @db.Uuid
+  projectId      String?  @db.Uuid
+  issueId        String?  @db.Uuid
+  actorId        String?  @db.Uuid
+  type           String
+  metadata       Json     @default("{}") @db.JsonB
+  isSeeded       Boolean  @default(false)
+  createdAt      DateTime @default(now()) @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  project      Project?     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  issue        Issue?       @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  actor        User?        @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, createdAt])
+  @@index([issueId, createdAt])
+  @@index([projectId, createdAt])
+  @@index([actorId])
+}
+
+model Notification {
+  id             String    @id @default(uuid()) @db.Uuid
+  organizationId String    @db.Uuid
+  userId         String    @db.Uuid
+  actorId        String?   @db.Uuid
+  issueId        String?   @db.Uuid
+  projectId      String?   @db.Uuid
+  type           String
+  title          String
+  body           String
+  readAt         DateTime? @db.Timestamptz(3)
+  isSeeded       Boolean   @default(false)
+  createdAt      DateTime  @default(now()) @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  user         User         @relation("NotificationRecipient", fields: [userId], references: [id], onDelete: Cascade)
+  actor        User?        @relation("NotificationActor", fields: [actorId], references: [id], onDelete: SetNull)
+  issue        Issue?       @relation(fields: [issueId], references: [id], onDelete: SetNull)
+  project      Project?     @relation(fields: [projectId], references: [id], onDelete: SetNull)
+
+  @@index([userId, readAt, createdAt])
+  @@index([userId, createdAt])
+  @@index([organizationId, createdAt])
 }

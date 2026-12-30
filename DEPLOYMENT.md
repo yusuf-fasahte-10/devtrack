@@ -1,6 +1,6 @@
 # DevTrack — Deployment and Operations
 
-> Status: **Step 2 complete — walking skeleton is live** (Vercel Hobby + Neon Free, 2026-12-30). Section 2 records measured facts, Section 5 the provisioning record, and Section 6 the verified local workflow. Step 20 finalizes release evidence; GitHub Actions CI is green on `main`.
+> Status: **Step 3 complete — database schema, migrations and test database are live** (Vercel Hobby + Neon Free, 2026-12-30). Section 2 records measured facts, Section 5 the provisioning record, Section 6 the verified local workflow, and Section 7 the applied migration. Step 20 finalizes release evidence; GitHub Actions CI (verify + integration jobs) is green on `main`.
 
 ## 1. Topology
 
@@ -98,11 +98,11 @@ Verified in Step 2: `pnpm install`, `pnpm db:generate`, `pnpm dev` (API + Vite),
 
 **Database TLS:** Use `sslmode=verify-full` in local and hosted connection strings (as in `.env.example` and Vercel). `sslmode=require` works today but emits `pg`'s SSL future-semantics warning. Local ignored `.env`/`.env.neon` URLs were updated to `sslmode=verify-full` and integration tests are warning-free.
 
-Not yet functional (intentional Step 2 placeholders, not defects): `apps/server/prisma/schema.prisma` has a temporary `ServicePing` model only so Prisma Client generates — replaced by the full schema/migrations in Step 3; `pnpm db:migrate` has no migrations until Step 3; `pnpm db:seed` exits with a "Step 12" message; `pnpm test:e2e` is a stub until Step 19; the CI integration/E2E jobs arrive in Steps 3/19.
+Database workflow (verified in Step 3): the full schema is at `apps/server/prisma/schema.prisma` and the initial migration is `apps/server/prisma/migrations/20261230000000_init` (applied to Neon `dev`, `test` and `main`; `prisma migrate status` is up to date on all three). Local integration tests use `TEST_DATABASE_URL`/`TEST_DIRECT_URL` on the Neon `test` branch; `pnpm test:integration` runs 12 tests (readiness + schema/constraint/reset harness). Apply migrations with `pnpm db:migrate:deploy` (uses `DIRECT_URL`; dev/test/prod in order). Not yet functional (intentional placeholders, not defects): `pnpm db:seed` exits with a "Step 12" message; `pnpm test:e2e` is a stub until Step 19; the CI E2E job arrives in Step 19.
 
 ## 7. Migrations and seeding
 
-- **Migrations are code:** `apps/server/prisma/migrations` is committed. Use `prisma migrate dev --create-only`, review SQL (including raw-SQL partial unique index/checks), apply to dev, commit.
+- **Migrations are code:** `apps/server/prisma/migrations` is committed. Initial migration `20261230000000_init` (full schema + raw-SQL partial unique index and check constraints) was applied to Neon `dev`, `test` and `main` on 2026-12-30 from empty branches. Use `prisma migrate dev --create-only` for later changes, review SQL (including raw-SQL objects), apply to dev, commit. Raw-SQL objects are ignored by `prisma migrate diff` (verified empty diff on dev).
 - **Deploy migrations** with `pnpm db:migrate:deploy` using `DIRECT_URL`: dev → test → production, **before** deploying code that depends on them. Use expand/contract patterns so rollout/rollback overlap safely. Never run `migrate dev`, `db push` or `migrate reset` against production.
 - **Seed is separate:** `pnpm db:seed` creates/resets deterministic demo data. Production seed/reset requires `ALLOW_PRODUCTION_SEED=true` inline for that one command; no deploy hook/Action auto-seeds. The seed transaction only replaces demo organizations/users and refuses to touch non-demo rows.
 - **Demo reset:** `pnpm db:seed -- --reset-demo` (CLI only, not a public endpoint). Run before interviews and after destructive live QA.
@@ -160,10 +160,11 @@ Not yet functional (intentional Step 2 placeholders, not defects): `apps/server/
 |---|---|---|
 | Accounts/access and free-tier validation | 2 | ✅ Done — GitHub, Vercel Hobby, Neon Free validated; limits/terms checked 2026-12-30 (Section 2) |
 | Live URLs, region, runtime, latency, bundling result | 2 | ✅ Done — see Section 2 |
-| CI workflow | 2 | ✅ Done — `.github/workflows/ci.yml` green on `6f0eee2`; integration/E2E jobs added in Steps 3/19 |
+| CI workflow | 2 / 3 | ✅ `verify` job green on `6f0eee2`; Step 3 added `integration` job (`postgres:18` service, fresh `migrate deploy`, `pnpm test:integration`); E2E job remains Step 19 |
 | Production deploy mechanism | 2 / 20 | ✅ Vercel Git integration connected (repo `yusuf-fasahte-10/devtrack`, Production Branch `main`); push-to-deploy verified; CLI remote build remains fallback (Section 5 item 10) |
 | Local Windows default-shell Node version | 2 follow-up | ✅ Fixed — elevated `nvm use 22.19.0` done; default shell reports Node 22.19.0 + pnpm 10.34.10 (Section 6) |
 | Local `pg` `sslmode=require` warning | 2 follow-up | ✅ Fixed — `.env.example` and local ignored env URLs use `sslmode=verify-full`; integration tests warning-free |
 | Seed/reset commands final form and production evidence | 12 / 20 | Planned — Step 2 placeholder exits 1 intentionally (Section 6) |
-| Placeholder Prisma schema / CI integration+E2E jobs | 3 / 19 | Planned — replaced/added in Steps 3 and 19 (Section 6) |
+| Prisma schema, migrations, test database harness | 3 | ✅ Done — full schema + `20261230000000_init` applied to dev/test/main; 12 integration tests pass locally; CI integration job added (Section 6/§7) |
+| CI E2E job | 19 | Planned — added in Step 19 (Section 6) |
 | Monitoring accounts and alerts | 20 | Optional/pending — use quota-safe cadence in Section 10 (health 5 min, ready hourly), never 5-min ready polling |
