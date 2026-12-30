@@ -6,7 +6,7 @@
 
 DevTrack is a multi-tenant project-management SaaS portfolio project: a focused issue tracker, persistent Kanban workflow, lightweight sprint planning, issue comments/activity/notifications, and engineering analytics — built with TypeScript, React, Express, Prisma and PostgreSQL, and designed to be publicly demoed in an interview.
 
-> **Project status:** **Step 3 of 20 complete** — database schema, migrations and test database are in place; the Step 2 walking skeleton remains live at <https://devtrack-xi-umber.vercel.app> on Vercel Hobby + Neon Free with GitHub Actions CI green. The live page is still the status page proving the browser → Vercel → Express → Neon path; auth and product features begin in Step 4. Follow progress in [`TASKS.md`](./TASKS.md).
+> **Project status:** **Step 4 of 20 complete** — API foundation, error model, validation, rate limiting and rotating cookie auth (`register`, `login`, `demo`, `refresh`, `logout`, `me`) are implemented and covered by real-Postgres integration tests. The public page is still the Step 2 status page proving the browser → Vercel → Express → Neon path; auth UI and product features arrive in later steps. Live at <https://devtrack-xi-umber.vercel.app> on Vercel Hobby + Neon Free with GitHub Actions CI green. Follow progress in [`TASKS.md`](./TASKS.md).
 
 ## Live links
 
@@ -115,6 +115,6 @@ Vercel Git integration is connected: pushes to `main` deploy production automati
 
 ## Known limitations (current)
 
-- Only the walking skeleton endpoints (`/api/health`, `/api/ready`, error/request-ID/logging plumbing) and the Step 3 database schema/migrations are implemented so far. The status page still stands in for the product UI; auth and domain APIs arrive in later steps.
+- The skeleton endpoints (`/api/health`, `/api/ready`), auth/session endpoints (`/api/auth/register|login|demo|refresh|logout|me`), central error/validation/rate-limit middleware and the database schema are implemented. The status page still stands in for the product UI; the auth UI, organization/project/issue APIs and demo seed arrive in later steps (`/api/auth/demo` returns `503 DEMO_UNAVAILABLE` until the Step 12 seed).
 - The Vercel function runs in the single `iad1` region co-located with Neon `aws-us-east-1`; cold starts and Neon's 5-minute scale-to-zero add latency (measured in `DEPLOYMENT.md`). Uptime monitoring is deferred to Step 20; the planned quota-safe setup monitors `/api/health` every 5 minutes and `/api/ready` hourly (never `/api/ready` every 5 minutes, which would exceed Neon Free's 100 CU-hours/project/month). Warm up with one `/api/ready` call before a demo.
 - Real-time updates, email invitations, mentions, advanced permissions and dark mode are intentionally deferred (see `plan.md` Section 2.2).

@@ -56,7 +56,13 @@ Full template is in `.env.example`. Rules: secrets live only in local `.env` (ig
 | `TEST_DATABASE_URL` | Local tests/E2E | Local `.env`, never Vercel production | Yes | Dedicated `test` branch pooled connection; integration tests and (later) E2E; safety guard refuses production-like target. |
 | `TEST_DIRECT_URL` | Test migrations (from Step 3) | Local `.env`, CI test job | Yes | Dedicated `test` branch direct (non-pooled) connection for migrations. |
 | `APP_ORIGIN` | Yes (production) | API | No | Exact browser origin(s), comma-separated. Local: `http://localhost:5173`. Used by CORS and Origin checks. |
-| `NODE_ENV` | Auto/local | API | No | `production` on Vercel; secure cookie flags derive from it. |
+| `NODE_ENV` | Auto/local | API | No | `production` on Vercel; `Secure` cookie flag derives from `NODE_ENV=production` or `VERCEL_ENV=production`. |
+| `RATE_LIMIT_WINDOW_MS` | Optional | API | No | Shared auth rate-limit window; default `900000` (15 min). |
+| `LOGIN_RATE_LIMIT_MAX` | Optional | API | No | Login attempts per hashed IP/window; default `20`. |
+| `REGISTER_RATE_LIMIT_MAX` | Optional | API | No | Register requests per hashed IP/window; default `30`. |
+| `REFRESH_RATE_LIMIT_MAX` | Optional | API | No | Refresh requests per hashed IP/window; default `30`. |
+| `DEMO_RATE_LIMIT_MAX` | Optional | API | No | Demo login requests per hashed IP/window; default `20`. |
+| `JSON_BODY_LIMIT` | Optional | API | No | JSON body size limit; default `100kb`. |
 | `PORT` | Local only | API | No | Local Express port (4000). |
 | `LOG_LEVEL` | Optional | API | No | pino level, default `info` in production. |
 | `SESSION_COOKIE_NAME` | Optional | API | No | Default `devtrack_session`. Cookie flags derived. |
@@ -66,6 +72,8 @@ Full template is in `.env.example`. Rules: secrets live only in local `.env` (ig
 | `VITE_REPO_URL` | Yes for landing | Web build | No | Public GitHub repo URL for "View Source". |
 | `VERCEL_TOKEN`, `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID` | CI deploy only | GitHub Actions secrets | Yes | Only if production deploy runs through Actions; otherwise local `vercel` CLI login. |
 | `SENTRY_DSN`, `VITE_SENTRY_DSN` | Optional | API / web build | Yes / No | Leave unset to disable; document limitation if absent. |
+
+**Auth and rate limiting (Step 4):** No new production variables are required; the optional tuning variables above keep documented defaults. The API sets Express `trust proxy` to **1** because Vercel terminates TLS at its single edge proxy and provides the client address via `X-Forwarded-For`; `req.ip` feeds the DB rate limiter. `RateLimitBucket` stores only `v1:<scope>:<sha256(identifier)>` keys (no raw IP/email), and its atomic upsert keeps counters consistent across serverless invocations. Cookies are `HttpOnly; SameSite=Lax; Path=/api`, host-only, with `Secure` added when `NODE_ENV=production` or `VERCEL_ENV=production`. `APP_ORIGIN` must list exact public origin(s) (comma-separated); unsafe requests (`POST`/`PATCH`/`PUT`/`DELETE`) from a present but unlisted `Origin` return `403 FORBIDDEN`.
 
 ## 5. Provisioning record (Step 2 completed)
 
@@ -98,7 +106,7 @@ Verified in Step 2: `pnpm install`, `pnpm db:generate`, `pnpm dev` (API + Vite),
 
 **Database TLS:** Use `sslmode=verify-full` in local and hosted connection strings (as in `.env.example` and Vercel). `sslmode=require` works today but emits `pg`'s SSL future-semantics warning. Local ignored `.env`/`.env.neon` URLs were updated to `sslmode=verify-full` and integration tests are warning-free.
 
-Database workflow (verified in Step 3): the full schema is at `apps/server/prisma/schema.prisma` and the initial migration is `apps/server/prisma/migrations/20261230000000_init` (applied to Neon `dev`, `test` and `main`; `prisma migrate status` is up to date on all three). Local integration tests use `TEST_DATABASE_URL`/`TEST_DIRECT_URL` on the Neon `test` branch; `pnpm test:integration` runs 12 tests (readiness + schema/constraint/reset harness). Apply migrations with `pnpm db:migrate:deploy` (uses `DIRECT_URL`; dev/test/prod in order). Not yet functional (intentional placeholders, not defects): `pnpm db:seed` exits with a "Step 12" message; `pnpm test:e2e` is a stub until Step 19; the CI E2E job arrives in Step 19.
+Database workflow (verified in Step 3): the full schema is at `apps/server/prisma/schema.prisma` and the initial migration is `apps/server/prisma/migrations/20261230000000_init` (applied to Neon `dev`, `test` and `main`; `prisma migrate status` is up to date on all three). Local integration tests use `TEST_DATABASE_URL`/`TEST_DIRECT_URL` on the Neon `test` branch; `pnpm test:integration` runs 33 tests (readiness + schema/constraint/reset harness + 21 auth/session/rate-limit tests as of Step 4). Integration test files run serially (`fileParallelism: false`) because they share one real database and truncate tables between tests. Apply migrations with `pnpm db:migrate:deploy` (uses `DIRECT_URL`; dev/test/prod in order). Not yet functional (intentional placeholders, not defects): `pnpm db:seed` exits with a "Step 12" message; `pnpm test:e2e` is a stub until Step 19; the CI E2E job arrives in Step 19.
 
 ## 7. Migrations and seeding
 
@@ -166,5 +174,6 @@ Database workflow (verified in Step 3): the full schema is at `apps/server/prism
 | Local `pg` `sslmode=require` warning | 2 follow-up | ✅ Fixed — `.env.example` and local ignored env URLs use `sslmode=verify-full`; integration tests warning-free |
 | Seed/reset commands final form and production evidence | 12 / 20 | Planned — Step 2 placeholder exits 1 intentionally (Section 6) |
 | Prisma schema, migrations, test database harness | 3 | ✅ Done — full schema + `20261230000000_init` applied to dev/test/main; 12 integration tests pass locally; CI integration job added (Section 6/§7) |
+| API foundation, auth/session flows, auth rate limits | 4 | ✅ Done — scrypt (N=32768, r=8, p=1; ~284 ms), rotating sessions with reuse detection, DB fixed-window rate limits, 32 server unit + 21 auth integration tests; no new required env vars (Section 4) |
 | CI E2E job | 19 | Planned — added in Step 19 (Section 6) |
 | Monitoring accounts and alerts | 20 | Optional/pending — use quota-safe cadence in Section 10 (health 5 min, ready hourly), never 5-min ready polling |

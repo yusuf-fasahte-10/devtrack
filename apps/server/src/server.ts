@@ -8,7 +8,7 @@ const app = createApp({ logger });
 
 const server = app.listen(env.port, () => {
   logger.info(
-    { port: env.port, nodeEnv: env.nodeEnv, appOrigin: env.appOrigin },
+    { port: env.port, nodeEnv: env.nodeEnv, appOrigins: env.appOrigins },
     'DevTrack API listening',
   );
 });

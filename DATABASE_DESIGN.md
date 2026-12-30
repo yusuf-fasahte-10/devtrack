@@ -65,7 +65,7 @@ Activity `type` and Notification `type` are stored as strings with application-l
 | `id` | uuid PK | |
 | `name` | text | 1–100 chars, trimmed |
 | `email` | text | Stored lowercase; unique |
-| `passwordHash` | text | Versioned scrypt encoding; unusable random value for the demo user |
+| `passwordHash` | text | Versioned scrypt encoding `scrypt$v1$N$r$p$salt$hash` (Step 4: N=32768, r=8, p=1); unusable random value for the demo user |
 | `isDemo` | boolean | Default false; demo guard applies to this user |
 | `createdAt`, `updatedAt` | timestamptz | |
 
@@ -120,7 +120,7 @@ Constraints/indexes: `UNIQUE (tokenHash)`; `INDEX (userId, expiresAt)`; `INDEX (
 | `count` | integer | Current window count |
 | `resetAt` | timestamptz | Window reset time |
 
-Implementation uses an atomic upsert/increment; expired buckets are reset or lazily cleaned. Raw IPs/emails are never stored.
+Implementation uses one atomic `INSERT ... ON CONFLICT ("key") DO UPDATE` statement that increments an active window or resets an expired one; expired buckets are reset lazily by the next request. Keys are formatted `v1:<scope>:<sha256(identifier)>` (Step 4 auth scopes: `auth:login`, `auth:register`, `auth:refresh`, `auth:demo`, identifier = client IP from the trusted proxy hop). Raw IPs/emails are never stored.
 
 ### 4.2 Projects and labels
 

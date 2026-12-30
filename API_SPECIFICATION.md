@@ -53,6 +53,7 @@ Every response carries `X-Request-Id` (client-supplied value accepted only if va
 | 403 | `DEMO_RESTRICTED` | Demo user attempted a blocked action; `message` explains the demo is read-only for that action. |
 | 404 | `NOT_FOUND` | Missing record **or** record outside caller's organizations/visible projects; resources are never confirmed across tenants. |
 | 409 | `CONFLICT` | Duplicate email/project key/label name, duplicate membership, or another uniqueness conflict. |
+| 413 | `PAYLOAD_TOO_LARGE` | Request body exceeds the JSON size limit (default 100 kb). `details.fieldErrors.body` explains the limit. |
 | 409 | `PROJECT_ARCHIVED` | Mutation attempted on an archived project. |
 | 409 | `SPRINT_STATE_INVALID` | Sprint action is illegal for its current state (e.g., second active sprint, editing completed sprint, starting non-Planned). |
 | 422 | `INVALID_TRANSITION` | Kanban transition edge not allowed; `details.allowed` lists valid targets. |
@@ -93,6 +94,13 @@ Cookie: `devtrack_session` (configurable name), `HttpOnly`, `Secure` in producti
 | PATCH | `/api/auth/me` | Auth | `{ name }` | `200 { data: { user, memberships, unreadCount } }` | `400` validation. Profile name only in MVP. |
 
 `User` DTO: `{ id, name, email, isDemo, createdAt }`. `Membership` DTO: `{ organizationId, organizationName, organizationSlug, isDemoWorkspace, role }`.
+
+**Implementation notes (Step 4):**
+- Registration currently validates optional `organizationName` but creates only the user + session; atomic user/org/Owner-membership creation lands in Step 5, which will return the created membership immediately.
+- `POST /api/auth/demo` returns `503 DEMO_UNAVAILABLE` when no seeded demo user exists or `DEMO_MODE_ENABLED=false`; it returns `200` with a session when the demo user is seeded (Step 12).
+- Password hashing uses Node `crypto.scrypt` (`scrypt$v1$32768$8$1$<salt>$<hash>`, 32 MiB, ~284 ms per hash/verify on the development machine). Login performs a dummy verify for missing/demo accounts so timing does not reveal account existence.
+- Unsafe requests (`POST`/`PUT`/`PATCH`/`DELETE`) with a present `Origin` outside `APP_ORIGIN` return `403 FORBIDDEN`; requests without `Origin` (curl/tests) and allowlisted origins proceed. Rate limits use atomic PostgreSQL `RateLimitBucket` upserts keyed by `v1:<scope>:<sha256(identifier)>`; raw IPs/emails are never stored.
+- Auth rate limits (defaults, tunable via `RATE_LIMIT_WINDOW_MS` and `LOGIN/REGISTER/REFRESH/DEMO_RATE_LIMIT_MAX`): register 30 / 15 min per IP; refresh 30 / 15 min per IP; login 20 / 15 min per IP; demo 20 / 15 min per IP. `429` responses include `Retry-After` and `details.retryAfterSeconds`.
 
 ## 4. Organizations, members and labels
 

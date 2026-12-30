@@ -114,12 +114,13 @@ HTTP request
 
 ## 6. Authentication and session architecture
 
-- **Password:** `crypto.scrypt` with per-password random salt, versioned encoded hash, `timingSafeEqual` verification. Cost parameters chosen in Step 4 and documented in code.
-- **Session token:** 256-bit random token. Cookie: `HttpOnly`, `Secure` in production, `SameSite=Lax`, host-only, `Path=/api`, 7-day sliding expiry, 30-day family cap. Only SHA-256 of the token is stored in `RefreshToken`.
+- **Password:** `crypto.scrypt` with per-password random salt (16 bytes), versioned encoded hash `scrypt$v1$<N>$<r>$<p>$<salt>$<hash>`, and `timingSafeEqual` verification. Cost parameters: **N=32768 (2^15), r=8, p=1**, 64-byte key, ~32 MiB per derivation. Measured in Step 4 on the project machine (2026-12-30, 5 runs): hash avg **283.9 ms** (280.9–289.7 ms), verify avg **284.5 ms** (277.1–290.8 ms). Login performs a dummy verify for missing/demo accounts to keep timing similar; malformed or tampered encodings return `false` without throwing. Parameters live inside each hash so they can be raised later without invalidating existing passwords.
+- **Session token:** 256-bit random token (32 bytes, base64url, 43 chars). Cookie: `HttpOnly`, `Secure` in production (`NODE_ENV=production` or `VERCEL_ENV=production`), `SameSite=Lax`, host-only (no `Domain`), `Path=/api`, 7-day sliding expiry (`Max-Age`/`Expires` aligned), 30-day family cap. Only SHA-256 hex of the token is stored in `RefreshToken`. Cookie parse/clear use the same attributes; logout and rotated-token replay revoke the family.
 - **Rotation/reuse detection:** `/api/auth/refresh` revokes the presented token, issues a new token in the same family, links `replacedById`, resets expiry within the family cap. Presenting an already-rotated/revoked token revokes the whole family.
 - **Logout:** revokes family, clears cookie.
 - **Demo login:** `/api/auth/demo` issues a session for the seeded demo user only; rate-limited; no credentials in client code; `503 DEMO_UNAVAILABLE` when unseeded.
-- **CSRF:** same-origin SPA/API + `SameSite=Lax` + JSON content type + `Origin` allowlist verification on unsafe methods. No separate CSRF token in this topology.
+- **CSRF:** same-origin SPA/API + `SameSite=Lax` + JSON content type + `Origin` allowlist verification on unsafe methods. No separate CSRF token in this topology. CORS allows only origins listed in `APP_ORIGIN` (comma-separated) with credentials; `POST`/`PUT`/`PATCH`/`DELETE` from a present but unlisted `Origin` return `403 FORBIDDEN`; absent `Origin` (curl, tests, server-to-server) is permitted.
+- **Rate limiting and proxy trust:** auth buckets (`auth:login`, `auth:register`, `auth:refresh`, `auth:demo`) use PostgreSQL `RateLimitBucket` fixed windows via one atomic `INSERT ... ON CONFLICT DO UPDATE` statement, keyed as `v1:<scope>:<sha256(ip)>`; neither raw IPs nor emails are stored. `trust proxy` is set to **1** because Vercel terminates TLS at one edge proxy and supplies the client address in `X-Forwarded-For`; do not raise it without adding another trusted proxy hop. `429 RATE_LIMITED` responses carry `Retry-After` and `details.retryAfterSeconds`.
 - **Frontend handling:** a single API client sends credentials, normalizes errors, and on a `401` performs one single-flight refresh + retry before redirecting to `/login`. Session tokens are never accessible to JavaScript.
 
 ## 7. Tenancy and authorization
@@ -235,7 +236,7 @@ Two explicit scopes (ADR-013): a current snapshot (projects, open/completed issu
 | Item | Step |
 |---|---|
 | ~~Public URLs, region pairing, Vercel runtime/function limits, Prisma bundling validation, cold/warm latency~~ — resolved in Step 2; see `DEPLOYMENT.md` Section 2 | Step 2 ✅ |
-| Exact scrypt cost parameters and benchmark | Step 4 |
+| ~~Exact scrypt cost parameters and benchmark~~ — resolved in Step 4: `scrypt$v1$32768$8$1$…` (N=32768, r=8, p=1, ~32 MiB), hash avg 283.9 ms / verify avg 284.5 ms (5 runs, 2026-12-30) | Step 4 ✅ |
 | OpenAPI generation library choice and full schema examples | Step 11 |
 | Final font pairing, color tokens, component inventory | Step 13 |
 | Optional Sentry/UptimeRobot accounts and monitoring evidence (5-min `/api/health`, hourly `/api/ready`) | Step 20 |

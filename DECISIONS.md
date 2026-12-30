@@ -71,9 +71,9 @@
 
 **Context:** Password hashing must be secure and reliable in Vercel serverless builds. Native modules (argon2/bcrypt) add platform binary risk.
 
-**Decision:** Use Node's built-in `crypto.scrypt` with per-password random salt, documented cost parameters, a versioned encoded hash format, and `timingSafeEqual` verification.
+**Decision:** Use Node's built-in `crypto.scrypt` with a per-password 16-byte random salt, versioned encoded hash `scrypt$v1$32768$8$1$<salt>$<hash>`, and `timingSafeEqual` verification. Cost parameters: **N=32768 (2^15), r=8, p=1**, 64-byte derived key (~32 MiB per derivation). Parameters are encoded per hash so they can be raised without invalidating stored passwords. Login uses a dummy verify for missing/demo accounts to avoid account-existence timing signals.
 
-**Consequences:** No native dependency; portable across local/CI/Vercel. Parameters must be chosen so login latency stays reasonable in serverless; benchmarks are documented during Step 4.
+**Consequences:** No native dependency; portable across local/CI/Vercel. Benchmark on the development machine (2026-12-30, Node 22.19.0, 5 runs): hash avg **283.9 ms** (min 280.9 / max 289.7 ms), verify avg **284.5 ms** (min 277.1 / max 290.8 ms). Within the 15 s Vercel function limit and paired with auth rate limits; raising N later is a one-line change plus rehash-on-login.
 
 ---
 
@@ -176,5 +176,8 @@
 | Exact Vercel runtime/function limits and Prisma bundling approach | Step 2 spike | ✅ Node `nodejs22.x`, 2.4 MB function, Prisma 7 package-local client traced; limits in `DEPLOYMENT.md` §2 |
 | Vercel Git auto-deploy connection (GitHub Login Connection) | Before relying on push-to-deploy (optional for Step 3) | ✅ Connected 2026-12-30 — repo `yusuf-fasahte-10/devtrack`, Production Branch `main`; push-to-deploy verified |
 | Schema, migrations and test database harness | Step 3 | ✅ Done — full Prisma 7 schema, migration `20261230000000_init` with raw-SQL partial unique index/checks applied to `dev`/`test`/`main`; test helper resets domain tables while preserving `_prisma_migrations`; CI uses `postgres:18` service; `prisma migrate diff` from dev to schema is empty (no drift) |
+| API foundation, rotating sessions and auth rate limits | Step 4 | ✅ Done — scrypt params/benchmark recorded in ADR-004; opaque sessions + reuse detection; DB fixed-window buckets (`v1:<scope>:<sha256(ip)>`) with `trust proxy=1`; cookie flags verified via `set-cookie` headers; `demo` returns 503 until Step 12 seed |
+| `organizationName` accepted by register schema but org creation deferred | Step 5 | ⏳ In progress — Step 4 validates the optional field and creates user+session only; Step 5 adds atomic user+org+Owner membership creation and returns the membership |
+| Mutating-API and comment-creation rate limit buckets | Steps 5–11 | Pending — auth buckets (login/register/refresh/demo) implemented in Step 4; user+route-group and comment buckets follow when those routes exist |
 | Optional monitoring accounts (Sentry/UptimeRobot) | Step 20 | Optional; use `/api/health` every 5 min + `/api/ready` hourly (5-min `/api/ready` polling exceeds Neon Free's 100 CU-hours/project/month) |
 | Real-time collaboration, invitations, mentions, dark mode | Post-MVP | Deferred |

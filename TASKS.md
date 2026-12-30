@@ -7,7 +7,7 @@
 | Milestone | Steps | Status | Notes |
 |---|---|---|---|
 | M0 — Foundation | 1–2 | ✅ Complete | Steps 1–2 complete; walking skeleton live at <https://devtrack-xi-umber.vercel.app>; CI green |
-| M1 — Auth + tenancy | 3–5, 13 | 🟡 In progress | Step 3 complete (schema/migrations/test DB); Step 4 next |
+| M1 — Auth + tenancy | 3–5, 13 | 🟡 In progress | Steps 3–4 complete (schema/migrations/test DB; API foundation + rotating cookie auth); Step 5 next |
 | M2 — Projects + issues | 6–7, 14–15 | ⬜ Not started | |
 | M3 — Workflow + collaboration | 8–9, 16 | ⬜ Not started | |
 | M4 — Sprints + analytics | 10–11, 17 | ⬜ Not started | |
@@ -17,7 +17,7 @@ Legend: ⬜ not started · 🟡 in progress · ✅ complete · ⛔ blocked
 
 ## Current gate
 
-**Next action:** Step 4 — API foundation, auth and rotating sessions (M1). Step 3 is complete: full Prisma schema + migration `20261230000000_init` applied to Neon `dev`/`test`/`main`, raw-SQL constraints (including one-Active-sprint partial unique index and 12 check constraints) verified by integration tests, test database harness and CI `integration` job (PostgreSQL 18 service) added. Step 2 remains complete and live at <https://devtrack-xi-umber.vercel.app>. See Step 3 evidence and `DATABASE_DESIGN.md` §9.
+**Next action:** Step 5 — organizations, membership, RBAC and tenant isolation (M1). Step 4 is complete: hardened Express foundation (request IDs, pino redaction, Helmet, CORS/Origin allowlist, JSON limits, Zod validation, AppError + Prisma mapping), scrypt passwords, opaque rotating cookie sessions with reuse detection, DB-backed fixed-window auth rate limits, and 21 real-Postgres auth integration tests. The public skeleton remains live at <https://devtrack-xi-umber.vercel.app>. See Step 4 evidence and `ARCHITECTURE.md` §6/§13.
 
 ---
 
@@ -51,15 +51,15 @@ Legend: ⬜ not started · 🟡 in progress · ✅ complete · ⛔ blocked
 
 **Step 3 verification:** ✅ `20261230000000_init` applied cleanly to fresh empty Neon `dev`/`test`/`main` branches; `migrate status` up to date on all three; Prisma diff from migrated dev schema is empty (no drift); integration tests 12/12 verify tables/indexes/checks/uniques/reset and reject second ACTIVE sprint, negative estimate, bad snapshot math, invalid dates/color/body; `pnpm lint`, `format:check`, `typecheck`, `test` (9), `build` pass; deployed `/api/ready` returns 200 `database: up`. Full evidence below.
 
-## Step 4 — API foundation, auth and rotating sessions ⬜
+## Step 4 — API foundation, auth and rotating sessions ✅
 
-- [ ] 4.1 Core middleware/error handling (request ID, pino redaction, Helmet, CORS, Origin check, Zod validation, AppError, envelopes, Prisma error mapping)
-- [ ] 4.2 Password/token primitives (scrypt, SHA-256 tokens, session config, unit tests)
-- [ ] 4.3 Auth service/routes (register, login, refresh rotation + reuse detection, logout, me GET/PATCH; demo 503 until Step 12)
-- [ ] 4.4 Rate limiting (DB fixed-window buckets on auth, 429 details, trust-proxy)
-- [ ] 4.5 Auth integration tests (validation, duplicates, wrong/right login, cookie flags, rotation, replay revokes family, logout, 401/200, rate limit)
+- [x] 4.1 Core middleware/error handling (request ID, pino redaction, Helmet, CORS, Origin check, Zod validation, AppError, envelopes, Prisma error mapping)
+- [x] 4.2 Password/token primitives (scrypt, SHA-256 tokens, session config, unit tests)
+- [x] 4.3 Auth service/routes (register, login, refresh rotation + reuse detection, logout, me GET/PATCH; demo 503 until Step 12)
+- [x] 4.4 Rate limiting (DB fixed-window buckets on auth, 429 details, trust-proxy)
+- [x] 4.5 Auth integration tests (validation, duplicates, wrong/right login, cookie flags, rotation, replay revokes family, logout, 401/200, rate limit)
 
-**Step 4 verification (pending):** auth tests pass in CI against real Postgres; cookies verified via headers.
+**Step 4 verification:** ✅ Local verification complete: 32 server + 2 web unit tests pass; 33/33 integration tests pass against Neon `test` (21 auth/session/rate-limit + 12 DB); cookies verified via `set-cookie` headers (HttpOnly, SameSite=Lax, Path=/api, host-only; Secure only in production config; cleared cookie on logout); `lint`, `format:check`, `typecheck`, `test`, `build` pass. CI and live production health checks recorded in the evidence log after push.
 
 ## Step 5 — Organizations, membership, RBAC and tenant isolation ⬜
 
@@ -351,3 +351,31 @@ Legend: ⬜ not started · 🟡 in progress · ✅ complete · ⛔ blocked
 | Final docs commit | Pushed to `main` after CI evidence recorded; Vercel Git auto-deploy rebuilds the skeleton with the new Prisma client (no API behavior change; `/api/ready` verified 200 earlier after production migration). |
 
 **Next:** Step 4 — API foundation, auth and rotating sessions (M1).
+
+### Step 4 — 2026-12-30
+
+**Scope:** Express API foundation and rotating cookie auth (M1): core middleware/error handling, scrypt password + SHA-256 token primitives, register/login/demo/refresh/logout/me routes, DB fixed-window auth rate limits, unit tests and real-Postgres integration tests. No organization/project/issue routes (Step 5+); demo seed remains Step 12.
+
+| Command / check | Outcome |
+|---|---|
+| Dependencies added | `zod@4.6.7` to `@devtrack/shared` and `@devtrack/server`; `cookie-parser@1.4.7`, `cors@2.8.6`, `@types/cookie-parser@1.4.10`, `@types/cors@2.8.19` to `@devtrack/server`; `pnpm-lock.yaml` updated; `pnpm install` postinstall re-ran Prisma generate. |
+| Shared package structure | Root `@devtrack/shared` entry stays dependency-free (`APP_NAME`, `APP_VERSION`, `API_PREFIX`); auth schemas/DTOs moved to subpath `@devtrack/shared/auth` so the web bundle does not pull in Zod (web JS stayed 226.54 kB / 70.84 kB gzip instead of 308.69 kB / 94.71 kB). |
+| scrypt benchmark (5 runs) | Params `N=32768, r=8, p=1`, keyLength 64, saltLength 16 (~32 MiB); hash avg **283.9 ms** (280.9–289.7), verify avg **284.5 ms** (277.1–290.8) on project machine; encoded as `scrypt$v1$32768$8$1$salt$hash`. |
+| `pnpm --filter @devtrack/server test` | **32/32 passed** across 6 unit files (app health/ready/errors, password hash/verify/tamper, token/session/cookie config, shared Zod validation, AppError/Prisma mapping, CORS/Origin/body-limit/pino-redaction/rate-limit key hashing). Existing 7 app tests preserved; new 413 `PAYLOAD_TOO_LARGE` envelope covered. |
+| `pnpm format` / `pnpm lint` / `pnpm format:check` | Passed after formatting new files; fixed one type-only import lint error in `prisma-errors.ts`. |
+| `pnpm typecheck` | Passed exit 0 (shared build/typecheck, server typecheck/build, web typecheck, root `api/index.ts`). |
+| `pnpm test` | **34/34 passed** (server 32 + web 2). |
+| `pnpm build` | Passed; web output unchanged 226.54 kB JS (70.84 kB gzip), CSS 3.77 kB. |
+| `pnpm test:integration` (first full run) | **9 failures / 24 passed**: `auth.integration.test.ts` and `database.integration.test.ts` ran concurrently and both truncate the shared test DB (`resetTestDatabase`), deleting each other's fixtures. Fixed by setting `fileParallelism: false` in `vitest.integration.config.ts` so integration files run serially against the shared database. |
+| `pnpm test:integration` (after config fix, Neon `test`) | **33/33 passed** (3 files, 182.10 s): 12 existing DB/readiness + 21 auth tests covering register normalization/validation/409 duplicate, cookie flags via `set-cookie` (HttpOnly/SameSite=Lax/Path=/api/host-only/Max-Age; no Secure in test env, Secure in production config incl. logout clear), login wrong/unknown generic 401, demo password rejected, `/api/auth/demo` 503 `DEMO_UNAVAILABLE` (unseeded/disabled) and 200 for seeded demo, refresh rotation chain (`replacedById`, same family, sliding expiry), old-token replay revoking whole family and invalidating newest token, logout revocation/clear/idempotency incl. older rotated cookie, `/api/auth/me` 401/200 with memberships ordered by name + unreadCount, PATCH name validation/update, login 429 with `Retry-After` + `details.retryAfterSeconds` + hashed bucket key + X-Forwarded-For isolation, and separate register/refresh/demo buckets. |
+| Origin/CORS and body limit checks | Unit: allowlisted origin gets `Access-Control-Allow-Origin`/credentials; unlisted Origin on unsafe method returns `403 FORBIDDEN`; preflight 204; no Origin allowed; >limit body returns 413 envelope. Integration: unlisted Origin on register creates no user; allowlisted Origin passes. |
+| Live deployment check | Pending push/auto-deploy; will verify `/api/health`, `/api/ready` 200 and `/api/auth/me` 401 + `/api/auth/demo` 503 `DEMO_UNAVAILABLE` live (no production users created). |
+
+**Files added/changed in Step 4:** `packages/shared/src/auth.ts` (new), `packages/shared/src/index.ts`, `packages/shared/package.json`; `apps/server/package.json`, `pnpm-lock.yaml`; `apps/server/src/app.ts`, `apps/server/src/config/env.ts`, `apps/server/src/server.ts`, `apps/server/src/lib/{errors,logger,password,prisma-errors,session,tokens}.ts`; `apps/server/src/middleware/{async-handler,auth,rate-limit,security,validate}.ts`; `apps/server/src/routes/auth.routes.ts`; `apps/server/src/services/auth.service.ts`; `apps/server/tests/unit/{app,errors,password,security,session,validation}.test.ts`; `apps/server/tests/integration/auth.integration.test.ts`; `apps/server/vitest.integration.config.ts`; docs `.env.example`, `API_SPECIFICATION.md`, `ARCHITECTURE.md`, `DECISIONS.md`, `DEPLOYMENT.md`, `DATABASE_DESIGN.md`, `README.md`, `TASKS.md`.
+
+**Known issues / carry-forward:**
+- Register accepts and validates optional `organizationName` but Step 4 creates only user + session; atomic org creation + Owner membership is intentionally deferred to Step 5 (documented in API spec/DECISIONS).
+- `POST /api/auth/demo` returns `503 DEMO_UNAVAILABLE` until the Step 12 demo seed; when a demo user exists it issues a normal session. Password login for `isDemo` users is always rejected with generic 401.
+- Only auth rate-limit buckets exist now; mutating-API (user+route group) and comment-creation buckets arrive with those routes (Steps 5–11).
+- Local Neon test-branch integration run is slow (~182 s for 33 tests) because tests share the remote branch serially; CI uses local PostgreSQL service.
+- `GET/PATCH /api/auth/me` performs session lookup by token hash each request; intentional opaque-session model (no JWT/localStorage).

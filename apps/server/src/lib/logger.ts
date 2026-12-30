@@ -1,4 +1,4 @@
-import pino, { type Logger } from 'pino';
+import pino, { type DestinationStream, type Logger } from 'pino';
 
 const REDACT_PATHS = [
   'req.headers.cookie',
@@ -7,12 +7,35 @@ const REDACT_PATHS = [
   'password',
   'token',
   'tokenHash',
+  'passwordHash',
+  'sessionToken',
+  'cookie',
+  'cookieHeader',
+  'authorization',
   'DATABASE_URL',
   'DIRECT_URL',
+  '*.password',
+  '*.token',
+  '*.tokenHash',
+  '*.passwordHash',
+  '*.sessionToken',
+  '*.cookie',
+  '*.cookieHeader',
+  '*.authorization',
+  '*.DATABASE_URL',
+  '*.DIRECT_URL',
+  '*.*.password',
+  '*.*.token',
+  '*.*.tokenHash',
+  '*.*.passwordHash',
+  '*.*.authorization',
+  '*.*.cookie',
+  '*.*.DATABASE_URL',
+  '*.*.DIRECT_URL',
 ];
 
-export function createLogger(level = 'info'): Logger {
-  return pino({
+export function createLogger(level = 'info', destination?: DestinationStream): Logger {
+  const options = {
     level,
     base: {
       service: 'devtrack-api',
@@ -22,5 +45,6 @@ export function createLogger(level = 'info'): Logger {
       paths: REDACT_PATHS,
       censor: '[redacted]',
     },
-  });
+  };
+  return destination ? pino(options, destination) : pino(options);
 }

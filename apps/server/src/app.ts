@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import cookieParser from 'cookie-parser';
 import express, {
   type ErrorRequestHandler,
   type NextFunction,
@@ -9,10 +10,18 @@ import express, {
 import helmet from 'helmet';
 import type { Logger } from 'pino';
 import { APP_VERSION } from '@devtrack/shared';
-import { env } from './config/env.js';
+import { env, type AppConfig } from './config/env.js';
+import type { PrismaClient } from './generated/prisma/client.js';
 import { AppError } from './lib/errors.js';
 import { createLogger } from './lib/logger.js';
-import { checkDatabase as defaultCheckDatabase } from './lib/prisma.js';
+import {
+  checkDatabase as defaultCheckDatabase,
+  getPrisma as defaultGetPrisma,
+} from './lib/prisma.js';
+import { mapPrismaError } from './lib/prisma-errors.js';
+import { createCorsMiddleware, createOriginCheckMiddleware } from './middleware/security.js';
+import { createAuthRouter } from './routes/auth.routes.js';
+import { createAuthService, type AuthService } from './services/auth.service.js';
 
 export interface AppDependencies {
   /** Readiness probe. Injectable so tests (and local checks) avoid a real DB when needed. */
@@ -20,6 +29,10 @@ export interface AppDependencies {
   logger?: Logger;
   /** Hard ceiling for the readiness probe so a stalled database returns 503 promptly. */
   readinessTimeoutMs?: number;
+  /** Runtime configuration; defaults to parsed environment variables. */
+  config?: AppConfig;
+  /** Prisma client factory; integration tests inject the dedicated test client. */
+  getPrisma?: () => PrismaClient;
 }
 
 const REQUEST_ID_PATTERN = /^[A-Za-z0-9._:-]{1,128}$/;
@@ -81,28 +94,69 @@ function getCommit(): string {
   return sha ? sha.slice(0, 7) : 'dev';
 }
 
-function isBodyParserClientError(error: unknown): boolean {
-  if (typeof error !== 'object' || error === null) return false;
+interface BodyParserClientError {
+  status: number;
+  code: string;
+  message: string;
+  fieldError: string;
+}
+
+function getBodyParserClientError(error: unknown): BodyParserClientError | undefined {
+  if (typeof error !== 'object' || error === null) return undefined;
   const candidate = error as { type?: unknown; status?: unknown };
-  return (
-    candidate.status === 400 &&
-    (candidate.type === 'entity.parse.failed' ||
-      candidate.type === 'entity.too.large' ||
-      candidate.type === 'encoding.unsupported')
-  );
+  if (candidate.type === 'entity.parse.failed' && candidate.status === 400) {
+    return {
+      status: 400,
+      code: 'VALIDATION_ERROR',
+      message: 'Request body is not valid JSON.',
+      fieldError: 'Invalid JSON body.',
+    };
+  }
+  if (candidate.type === 'entity.too.large' && candidate.status === 413) {
+    return {
+      status: 413,
+      code: 'PAYLOAD_TOO_LARGE',
+      message: 'Request body is too large.',
+      fieldError: 'Request body exceeds the size limit.',
+    };
+  }
+  if (candidate.type === 'encoding.unsupported' && candidate.status === 415) {
+    return {
+      status: 415,
+      code: 'VALIDATION_ERROR',
+      message: 'Unsupported request body encoding.',
+      fieldError: 'Unsupported request body encoding.',
+    };
+  }
+  return undefined;
 }
 
 export function createApp(deps: AppDependencies = {}): express.Express {
   const logger = deps.logger ?? createLogger(env.logLevel);
+  const config = deps.config ?? env;
   const checkDatabase = deps.checkDatabase ?? defaultCheckDatabase;
+  const getPrismaClient = deps.getPrisma ?? defaultGetPrisma;
   const readinessTimeoutMs = deps.readinessTimeoutMs ?? DEFAULT_READINESS_TIMEOUT_MS;
+
+  let authService: AuthService | undefined;
+  const getAuthService = (): AuthService => {
+    if (!authService) {
+      authService = createAuthService({ prisma: getPrismaClient(), config });
+    }
+    return authService;
+  };
 
   const app = express();
   app.disable('x-powered-by');
-  app.set('trust proxy', 1);
+  // Vercel terminates TLS at a single edge proxy; trust exactly one hop so
+  // req.ip reflects the client address from X-Forwarded-For for rate limits.
+  app.set('trust proxy', config.trustProxy);
   app.use(helmet());
   app.use(requestContext(logger));
-  app.use(express.json({ limit: '100kb' }));
+  app.use(createCorsMiddleware(config));
+  app.use(createOriginCheckMiddleware(config));
+  app.use(cookieParser());
+  app.use(express.json({ limit: config.bodyLimit }));
 
   app.get('/api/health', (_req: Request, res: Response) => {
     res.status(200).json({
@@ -146,9 +200,34 @@ export function createApp(deps: AppDependencies = {}): express.Express {
     }
   });
 
+  app.use(
+    '/api/auth',
+    createAuthRouter({
+      getService: getAuthService,
+      getPrisma: getPrismaClient,
+      config,
+    }),
+  );
+
   app.use((_req: Request, _res: Response, next: NextFunction) => {
     next(new AppError(404, 'NOT_FOUND', 'Resource not found.'));
   });
+
+  const sendAppError = (res: Response, requestId: string | undefined, error: AppError): void => {
+    if (error.headers) {
+      for (const [name, value] of Object.entries(error.headers)) {
+        res.setHeader(name, value);
+      }
+    }
+    res.status(error.status).json({
+      error: {
+        code: error.code,
+        message: error.message,
+        ...(error.details ? { details: error.details } : {}),
+        requestId,
+      },
+    });
+  };
 
   const errorHandler: ErrorRequestHandler = (error, _req, res, next) => {
     if (res.headersSent) {
@@ -159,26 +238,26 @@ export function createApp(deps: AppDependencies = {}): express.Express {
     const requestId = res.locals.requestId as string | undefined;
 
     if (error instanceof AppError) {
-      res.status(error.status).json({
+      sendAppError(res, requestId, error);
+      return;
+    }
+
+    const bodyParserError = getBodyParserClientError(error);
+    if (bodyParserError) {
+      res.status(bodyParserError.status).json({
         error: {
-          code: error.code,
-          message: error.message,
-          ...(error.details ? { details: error.details } : {}),
+          code: bodyParserError.code,
+          message: bodyParserError.message,
+          details: { fieldErrors: { body: [bodyParserError.fieldError] } },
           requestId,
         },
       });
       return;
     }
 
-    if (isBodyParserClientError(error)) {
-      res.status(400).json({
-        error: {
-          code: 'VALIDATION_ERROR',
-          message: 'Request body is not valid JSON.',
-          details: { fieldErrors: { body: ['Invalid JSON body.'] } },
-          requestId,
-        },
-      });
+    const mapped = mapPrismaError(error);
+    if (mapped) {
+      sendAppError(res, requestId, mapped);
       return;
     }
 
