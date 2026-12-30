@@ -17,7 +17,7 @@ Legend: ⬜ not started · 🟡 in progress · ✅ complete · ⛔ blocked
 
 ## Current gate
 
-**Next action:** Step 3 — database schema, migrations and test database (M1). The Step 2 hard gate **passed** (public HTTPS SPA + API + real Neon readiness; GitHub Actions CI green). Open operational follow-up: Vercel Git auto-deploy needs the account owner to add a GitHub Login Connection in Vercel; until then production uses the Vercel CLI remote build (`npx vercel deploy --prod --yes`) after CI is green. See `DEPLOYMENT.md` Section 5.
+**Next action:** Step 3 — database schema, migrations and test database (M1). The Step 2 hard gate **passed** (public HTTPS SPA + API + real Neon readiness; GitHub Actions CI green). Known-issue follow-up is recorded below. Still needs the account owner: (1) add a GitHub Login Connection in Vercel and grant the Vercel GitHub App access to `yusuf-fasahte-10/devtrack` so `vercel git connect` can be retried (steps in `DEPLOYMENT.md` Section 5 item 10); (2) on Windows, run `nvm use 22.19.0` once from an Administrator terminal so the default shell uses Node 22 (`DEPLOYMENT.md` Section 6). Until Git is connected, production uses the Vercel CLI remote build (`npx vercel deploy --prod --yes`) after CI is green.
 
 ---
 
@@ -198,7 +198,7 @@ Legend: ⬜ not started · 🟡 in progress · ✅ complete · ⛔ blocked
 
 - [ ] 20.1 Pre-release/controlled deployment (clean main, CI green, env check, restore point, prod migrations, deploy, verify commit)
 - [ ] 20.2 Production seed/reset + live QA (pristine seed, health/ready, demo cookie, journeys, cross-org, CORS/headers/cookies, latency, reset after QA)
-- [ ] 20.3 Monitoring/upkeep (uptime monitor on `/api/ready` 5-min, optional Sentry, request-ID log check, downtime/rollback docs)
+- [ ] 20.3 Monitoring/upkeep (uptime monitor on `/api/health` 5-min + `/api/ready` hourly — never 5-min ready polling, optional Sentry, request-ID log check, downtime/rollback docs + manual pre-demo warm-up)
 - [ ] 20.4 Finalize docs/screenshots (README + all docs, real screenshots from final build, known limitations)
 - [ ] 20.5 Final acceptance walkthrough and 10-part report; tag `v1.0.0`; demo script; repo/URLs public
 
@@ -273,12 +273,36 @@ Legend: ⬜ not started · 🟡 in progress · ✅ complete · ⛔ blocked
 
 **Files added/changed in Step 2:** root `package.json`, `tsconfig.base.json`, `tsconfig.json`, `eslint.config.js`, `.prettierrc.json`, `.prettierignore`, `.vercelignore`, `vercel.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml` (formatting), `.gitignore` (newline), `.env.example` (`TEST_DIRECT_URL`), `.github/workflows/ci.yml`, `api/index.ts`, `scripts/not-implemented.mjs`; `packages/shared/*`; `apps/server/{package.json,tsconfig*.json,prisma.config.ts,prisma/*,vitest*.ts,src/**,tests/**}`; `apps/web/{package.json,tsconfig.json,vite.config.ts,index.html,src/**}`; docs `README.md`, `DEPLOYMENT.md`, `DECISIONS.md`, `ARCHITECTURE.md`, `DEVELOPMENT_PLAN.md`, `TASKS.md`.
 
-**Known issues / carry-forward:**
-- Vercel Git auto-deploy is not connected (needs GitHub Login Connection in Vercel); use `npx vercel deploy --prod --yes` for production until the user connects it. GitHub Actions CI does run on every push.
-- Local Windows default shell still resolves Node 20.19.5; use Node 22 explicitly (`nvm use` needs elevation) — local verification used a temp Node 22 PATH wrapper. CI/Vercel use Node 22.
-- `apps/server/prisma/schema.prisma` contains a placeholder `ServicePing` model only so Prisma Client can generate; no migration exists for it and it must be replaced by the full schema in Step 3.
-- `pnpm db:seed` intentionally exits 1 ("implemented in Step 12"); `pnpm test:e2e` is a stub until Step 19; CI lacks integration/E2E jobs until Steps 3/19.
-- Local `sslmode=require` URLs emit a `pg` future-semantics warning; Vercel env URLs use `sslmode=verify-full`. Not a functional issue.
-- Single region `iad1` and Neon 5-min scale-to-zero; cold-start/resume latency measured above; uptime monitor deferred to Step 20.
+**Known issues / carry-forward (status after follow-up below):**
+- Vercel Git auto-deploy: blocked on account-owner action (GitHub Login Connection + GitHub App repo access); instructions recorded in `DEPLOYMENT.md` §5 item 10. CLI remote deploy remains the working production path. GitHub Actions CI runs on every push.
+- Local Windows default shell still resolves Node 20.19.5; one-time elevated `nvm use 22.19.0` documented in `DEPLOYMENT.md` §6. Repo `.nvmrc`/`engines`, CI and Vercel are already Node 22.
+- `apps/server/prisma/schema.prisma` placeholder `ServicePing` model (no migration): intentional, replaced by full schema/migrations in Step 3.
+- `pnpm db:seed` (Step 12), `pnpm test:e2e` (Step 19), CI integration job (Step 3) and CI E2E job (Step 19): intentional placeholders, documented in `DEPLOYMENT.md` §6/§12.
+- Local `sslmode=require` `pg` warning: **fixed** — `.env.example` and local ignored env URLs now use `sslmode=verify-full`; integration and local `/api/ready` checks are warning-free.
+- Single region `iad1` and Neon 5-min scale-to-zero; cold-start/resume latency measured above; monitoring deferred to Step 20 with quota-safe cadence (`/api/health` 5 min + `/api/ready` hourly + manual pre-demo warm-up; never 5-min `/api/ready` polling).
 
-**Next:** Step 3 — replace the placeholder Prisma schema with the full data model, add raw-SQL constraints/indexes, apply migrations to `dev`/`test`/`main` from scratch, and build the test database harness (local Neon `test` + CI Postgres service).
+### Step 2 known-issues follow-up — 2026-12-30
+
+**Scope:** Address or explicitly classify the Step 2 carry-forward items before Step 3; no product features added.
+
+| Item | Action / result |
+|---|---|
+| Vercel Git auto-deploy | **Blocked on user (account owner):** add/connect GitHub under Vercel avatar → Settings → Authentication (<https://vercel.com/account/authentication>), ensure the Vercel GitHub App can access `yusuf-fasahte-10/devtrack` (GitHub → Settings → Applications → Installed GitHub Apps → Vercel → Configure → Repository access → Save), then `npx --yes vercel@latest git connect` can be retried and auto-deploy verified. Full steps in `DEPLOYMENT.md` §5 item 10. |
+| Local Node 22 default shell | **User one-time action documented:** run `nvm use 22.19.0` from an Administrator Terminal/PowerShell (nvm-windows needs elevation for the `C:\Program Files\nodejs` symlink), then verify `node --version` in a normal shell. This session still resolves Node 20.19.5 by default; all checks here used explicit Node 22 PATH. Repo/CI/Vercel already pinned to Node 22 (`DEPLOYMENT.md` §6, README). |
+| `pg` `sslmode=require` warning | **Fixed:** updated `.env.example` and ignored local `.env` (4 URLs) / `.env.neon` (2 URLs) to `sslmode=verify-full` without printing secrets. Re-ran integration tests and local `/api/ready`: both 200 and **0** `sslmode`/SSL warnings (previously 2 warning lines). |
+| Placeholder schema/scripts/CI jobs | **Classified as intentional planned work, not defects:** `ServicePing` → Step 3; `db:seed` → Step 12; `test:e2e` + CI E2E job → Step 19; CI integration job → Step 3. Documented in `DEPLOYMENT.md` §6/§12 and `DEVELOPMENT_PLAN.md` §7. |
+| Neon monitoring risk | **Fixed in docs/plan (no monitor configured yet):** replaced 5-minute `/api/ready` guidance with `/api/health` every 5 min (liveness, no DB) + `/api/ready` hourly (DB readiness) + manual pre-demo `curl /api/ready`; updated `plan.md` §3.1/§8.3/R8/§20.3, `DEPLOYMENT.md` §2/§10/§12, `ARCHITECTURE.md` §11, `DEVELOPMENT_PLAN.md` §8, `DECISIONS.md`, README and TASKS Step 20.3. Five-minute `/api/ready` polling would hold Neon compute awake ~24/7 (≈730 h × ≥0.25 CU ≈ ≥182.5 CU-hours/month > 100 CU-hour/project allowance); hourly polling uses ≈15 CU-hours/month at 0.25 CU. |
+
+**Follow-up verification commands:**
+
+| Command / check | Outcome |
+|---|---|
+| `pnpm test:integration` (Node 22.19.0, after env update) | **2/2 passed** in 4.26 s; 0 SSL/`sslmode` warning lines (before fix: 2 warning lines). |
+| Local API `PORT=4100 node apps/server/dist/server.js` → `GET /api/ready` | **200**, `{"data":{"status":"ready","checks":{"database":"up"}}}` in 2.79 s (Neon `dev` branch wake); 0 SSL warnings. |
+| `pnpm test` | **9/9 passed** (server 7, web 2). |
+| `pnpm lint` / `pnpm format:check` / `pnpm typecheck` / `pnpm build` | All exit 0 (format check clean after doc edits; web build JS 226.54 kB, gzip 70.84 kB). |
+| Docs audit (`rg` over `*.md`) | Remaining "not connected yet" mentions accurately describe the open Vercel Git task; 5-minute `/api/ready` polling now appears only as an explicit prohibition (health 5-min + ready hourly is the documented cadence). |
+
+**Files changed in follow-up:** `.env.example`, docs `DEPLOYMENT.md`, `README.md`, `ARCHITECTURE.md`, `DEVELOPMENT_PLAN.md`, `plan.md`, `DECISIONS.md`, `TASKS.md` (plus ignored local `.env`/`.env.neon` URL parameters).
+
+**Next:** user completes Vercel GitHub Login Connection + GitHub App access (and optional elevated `nvm use 22.19.0`); then retry `npx --yes vercel@latest git connect` and push-to-deploy verification. Step 3 — replace the placeholder Prisma schema with the full data model, add raw-SQL constraints/indexes, apply migrations to `dev`/`test`/`main` from scratch, and build the test database harness (local Neon `test` + CI Postgres service).

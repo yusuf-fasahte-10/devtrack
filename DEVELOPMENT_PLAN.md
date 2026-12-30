@@ -107,7 +107,7 @@ Cross-cutting UX rules are in `plan.md` Section 6 and `ARCHITECTURE.md` Section 
 |---|---|---|
 | Step 2 live skeleton | GitHub repo access, Vercel Hobby login/token, Neon project/API access; free-tier quotas/terms validated | Stop at hard gate and report exact credential/action needed; do not defer deployment |
 | Step 2 fallback | Approval for Render Starter (~$7/month) only if Vercel/Express/Prisma spike fails | Ask before incurring cost |
-| Step 20 monitoring | Optional UptimeRobot/Sentry accounts | Record as known limitation; rely on `/api/ready` + manual smoke checks |
+| Step 20 monitoring | Optional UptimeRobot/Sentry accounts | Record as known limitation; rely on `/api/health` (5-min uptime) + hourly `/api/ready` check + manual pre-demo warm-up/smoke checks; never poll `/api/ready` every 5 minutes (exceeds Neon Free CU-hours) |
 | Real-time / invitations | Separate scope decision | Deferred; not blockers |
 
 ## 9. Change control

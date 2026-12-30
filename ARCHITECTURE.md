@@ -217,7 +217,7 @@ Two explicit scopes (ADR-013): a current snapshot (projects, open/completed issu
 ## 11. Observability and operations
 
 - `/api/health`: liveness only (no DB), returns version/commit when available.
-- `/api/ready`: real `SELECT 1` readiness check; 200/503 JSON without internals. Used by the external uptime monitor, which also keeps Neon warm.
+- `/api/ready`: real `SELECT 1` readiness check; 200/503 JSON without internals. Polled hourly by the external readiness monitor (not every 5 minutes — that would hold Neon Free compute awake and exceed its 100 CU-hour/project/month limit); `/api/health` is the 5-minute uptime target, and a manual `/api/ready` call warms Neon before demos. See `DEPLOYMENT.md` Section 10.
 - Structured JSON logs via pino with request ID, method, route, status, duration; cookies/authorization/passwords redacted. Request ID echoed in `X-Request-Id` and error bodies.
 - Optional Sentry for API/web errors behind DSN env vars; Vercel logs and deployment history are the baseline.
 - Failure handling: DB unavailable → sanitized `503 SERVICE_UNAVAILABLE`; frontend shows error states with retry; readiness returns 503.
@@ -238,4 +238,5 @@ Two explicit scopes (ADR-013): a current snapshot (projects, open/completed issu
 | Exact scrypt cost parameters and benchmark | Step 4 |
 | OpenAPI generation library choice and full schema examples | Step 11 |
 | Final font pairing, color tokens, component inventory | Step 13 |
-| Optional Sentry/UptimeRobot accounts and monitoring evidence | Step 20 |
+| Optional Sentry/UptimeRobot accounts and monitoring evidence (5-min `/api/health`, hourly `/api/ready`) | Step 20 |
+| Vercel Git auto-deploy connection (GitHub Login Connection + GitHub App repo access) | User action, then `vercel git connect` |

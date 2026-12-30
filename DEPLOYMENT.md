@@ -32,9 +32,9 @@ Browser ──HTTPS──▶ Vercel project (single origin)
 | Measured cold / warm latency and `/api/ready` | 2026-12-30 02:22–02:23 IST, single `curl` samples from India over public HTTPS. First requests after deploy: `/api/health` **0.593 s** (200, `commit: 6f0eee2`), `/api/ready` **0.560 s** (200, `database: up`). Warm: `/api/health` 0.584 / 0.525 / 0.306 s; `/api/ready` 1.331 / 0.323 s; SPA `/` 0.341 / 0.299 s. After 5 min 18 s with no DB query: `/api/ready` **1.860 s** (200, `database: up`), immediate repeat **0.348 s** (Neon compute resume adds ~1.5 s). |
 | Observed free-tier limits / terms (checked 2026-12-30) | **Vercel Hobby** (docs last updated 2026-11-12): $0; 1,000,000 function invocations, 4 CPU-hours, 360 GB-hrs provisioned memory, 100 GB fast data transfer, 1M CDN requests, 200 projects, 100 deployments/day, 300 s max function duration, 1 h runtime logs; single function region. Fair Use Guidelines (2026-12-15) explicitly list SPAs and "functions that query DBs or APIs" as fair use. **Neon Free** (pricing page last updated 2026-12-23): $0 permanent, no card; 100 projects, 10 branches/project, 100 CU-hours/project/month, 1 GB storage/project (20 GB account), 5 GB public egress/project/month, automatic scale-to-zero after 5 min (cannot disable), 6-hour restore window, 1 manual snapshot. Both fit a portfolio demo; revisit if usage grows or the project becomes commercial. |
 | Deployment mechanism / auto-deploy | Production is deployed with **remote Vercel build via CLI**: `npx vercel deploy --prod --yes` (or Git integration once connected). Local `vercel build` + `vercel deploy --prebuilt` is **not used on Windows** (see Section 5). Vercel Git auto-deploy is **not connected yet**: it requires the account owner to add a GitHub Login Connection in Vercel; until then deploys are manual CLI and GitHub Actions CI still runs on every push. |
-| Monitoring (optional uptime/Sentry) | _Pending Step 20 — not configured yet._ |
+| Monitoring (optional uptime/Sentry) | _Pending Step 20 — not configured yet. Planned quota-safe cadence: `/api/health` every 5 min + `/api/ready` hourly (Section 10)._ |
 
-**Cold-resume note:** After leaving the database idle for 5 min 18 s (last query 20:54:50 UTC, next query 21:00:08 UTC), `/api/ready` returned 200 `{"status":"ready","checks":{"database":"up"}}` in **1.860 s** (`X-Vercel-Id: bom1::iad1::…`), and an immediate repeat took **0.348 s**. This matches Neon Free's mandatory 5-minute scale-to-zero: the function was still deployed, but waking Postgres added roughly 1.5 s. The Step 20 uptime monitor is intended to keep compute warm around interviews; manual warm-up is `curl /api/ready` before a demo.
+**Cold-resume note:** After leaving the database idle for 5 min 18 s (last query 20:54:50 UTC, next query 21:00:08 UTC), `/api/ready` returned 200 `{"status":"ready","checks":{"database":"up"}}` in **1.860 s** (`X-Vercel-Id: bom1::iad1::…`), and an immediate repeat took **0.348 s**. This matches Neon Free's mandatory 5-minute scale-to-zero: the function was still deployed, but waking Postgres added roughly 1.5 s. Do **not** keep compute awake with 5-minute `/api/ready` polling (Section 10); manually warm up with `curl /api/ready` before a demo.
 
 ## 3. Environments
 
@@ -71,7 +71,7 @@ Full template is in `.env.example`. Rules: secrets live only in local `.env` (ig
 
 1. **Accounts / quotas:** GitHub public repo `yusuf-fasahte-10/devtrack`; Vercel Hobby login `yusuffasahte-6186`; Neon project `devtrack` (Free, `aws-us-east-1`). Free-tier limits/terms checked 2026-12-30 and recorded in Section 2.
 2. **Neon:** branches `main` (renamed primary), `dev` and `test` created and ready; database `neondb`, role `neondb_owner`. Local `.env` (ignored) uses pooled + direct URLs for `dev` and `test`; Vercel Production uses `main` pooled/direct URLs, Preview and Development use `dev`. Local dev never points at `main`.
-3. **Local toolchain:** Node 22.19.0 and pnpm 10.34.10 (the default shell on this Windows machine still resolves Node 20, so local commands were run with an explicit Node 22 PATH; no repo workaround is needed on CI/Vercel). `pnpm install` resolves 4 workspace projects and runs `prisma generate` via `postinstall`.
+3. **Local toolchain:** Node 22.19.0 and pnpm 10.34.10. On this Windows machine the default shell still resolves Node 20.19.5 until a one-time elevated `nvm use 22.19.0` is run (Section 6); local Step 2 verification used an explicit Node 22 PATH, and no repo workaround is needed on CI/Vercel. `pnpm install` resolves 4 workspace projects and runs `prisma generate` via `postinstall`.
 4. **Vercel project:** created/linked as `devtrack`; project settings framework `vite`, install `pnpm install --frozen-lockfile`, build `pnpm build`, output `apps/web/dist`, Node `22.x`. `vercel.json` sets `regions: ["iad1"]`, function `maxDuration: 15`, and rewrites. Production env vars: `DATABASE_URL`, `DIRECT_URL` (secrets), `LOG_LEVEL=info`, `DEMO_MODE_ENABLED=true`, `SESSION_COOKIE_NAME=devtrack_session`, `APP_ORIGIN=https://devtrack-xi-umber.vercel.app`, `VITE_API_BASE_URL=/api`, `VITE_REPO_URL`. Preview/Development use the `dev` branch; Development `APP_ORIGIN=http://localhost:5173`.
 5. **Routing (validated live):** `vercel.json` rewrites `/api/(.*)` → `/api` (the root `api/index.ts` function, which mounts the Express app for `/api/*`) and all non-`/api` paths → `/index.html` (SPA history fallback). Vercel serves existing static assets first. Verified: `/projects/anything` returns SPA HTML 200; `/api/nope` returns the JSON 404 error envelope (not HTML); `/api/health` and `/api/ready` return JSON 200.
 6. **Bundling (validated live):** remote Vercel build installs the pnpm workspace, builds shared/server/web, and traces `api/index.ts` + compiled `apps/server/dist` + generated Prisma client + dependencies into a 2.4 MB function running `nodejs22.x`. `/api/ready` performs a real `SELECT 1` through Prisma 7 and `@prisma/adapter-pg` against Neon and returned 200.
@@ -80,7 +80,11 @@ Full template is in `.env.example`. Rules: secrets live only in local `.env` (ig
    - Local `vercel build --prod` + `vercel deploy --prebuilt --prod` on Windows produced a function missing the pnpm workspace symlinks (`apps/server/node_modules/*`), causing `ERR_MODULE_NOT_FOUND: Cannot find package 'express'` at runtime. **Use `npx vercel deploy --prod --yes` (remote build) or Git integration instead.** The prebuilt path may work on Linux/macOS but is unverified and not part of the runbook.
 8. **Fallback decision:** ADR-002 spike **passed**; Render Starter fallback was not needed and no paid resource was created.
 9. **GitHub / CI:** `.github/workflows/ci.yml` runs on pushes to `main`, pull requests and manual dispatch using `actions/checkout@v7`, `pnpm/action-setup@v6`, `actions/setup-node@v7` (Node from `.nvmrc`, pnpm cache), then frozen install, lint, format check, typecheck, unit tests and production build. Run `52611346903` on `6f0eee2` passed all steps in 52 s. Integration (Postgres service) and E2E jobs are added in Steps 3 and 19.
-10. **Git auto-deploy (open):** `vercel git connect` returns "You need to add a Login Connection to your GitHub account first." A Vercel account owner must add the GitHub Login Connection in the Vercel dashboard (or configure a token-based GitHub Actions deploy) before pushes deploy automatically. Until then, production deploys are run manually with the CLI after CI is green.
+10. **Git auto-deploy (ready to connect — account-owner action required):** `vercel git connect` returns "You need to add a Login Connection to your GitHub account first." Complete these steps once:
+    1. Sign in to Vercel as `yusuffasahte-6186`, open the avatar menu → **Settings** → **Authentication** (<https://vercel.com/account/authentication>), and under **Login Connections** connect **GitHub** for the `yusuf-fasahte-10` account. (A Hobby team can have only one login connection per provider.)
+    2. Confirm the Vercel GitHub App can access the repository: GitHub → **Settings** → **Applications** → **Installed GitHub Apps** → **Vercel** → **Configure** → **Repository access** → include `yusuf-fasahte-10/devtrack` (or **All repositories**) → **Save**.
+    3. Run `npx --yes vercel@latest git connect` from the repo root (or connect the repo under Vercel Project → **Settings** → **Git**), and confirm the Production Branch is `main`.
+    4. Push a commit to `main` (or open a PR) and confirm Vercel deploys automatically; previews use the `dev` Neon branch. Until this is connected, production deploys are run manually with `npx vercel deploy --prod --yes` after CI is green.
 
 ## 6. Local development setup (verified in Step 2)
 
@@ -94,7 +98,11 @@ pnpm dev                   # API :4000 + Vite web :5173 (proxies /api)
 
 Verified in Step 2: `pnpm install`, `pnpm db:generate`, `pnpm dev` (API + Vite), `pnpm build`, `pnpm lint`, `pnpm format:check`, `pnpm typecheck`, `pnpm test` (9 unit tests) and `pnpm test:integration` (2 tests against Neon `test`). Vite at `http://localhost:5173/` returned the skeleton page, and proxied `/api/health` and `/api/ready` returned 200 with the real Neon `dev` branch.
 
-Not yet functional: `pnpm db:migrate` has no migrations until Step 3; `pnpm db:seed` exits with a "Step 12" message; `pnpm test:e2e` is a stub until Step 19. These are intentional Step 2 placeholders.
+**Windows / Node 22:** If `node --version` is not `v22.19.0`, open **Terminal/PowerShell as Administrator** once and run `nvm use 22.19.0`, then verify `node --version` in a normal shell. nvm-windows needs elevation to update the `C:\Program Files\nodejs` symlink. CI (`.nvmrc`) and Vercel (project Node `22.x`) already use Node 22.
+
+**Database TLS:** Use `sslmode=verify-full` in local and hosted connection strings (as in `.env.example` and Vercel). `sslmode=require` works today but emits `pg`'s SSL future-semantics warning. Local ignored `.env`/`.env.neon` URLs were updated to `sslmode=verify-full` and integration tests are warning-free.
+
+Not yet functional (intentional Step 2 placeholders, not defects): `apps/server/prisma/schema.prisma` has a temporary `ServicePing` model only so Prisma Client generates — replaced by the full schema/migrations in Step 3; `pnpm db:migrate` has no migrations until Step 3; `pnpm db:seed` exits with a "Step 12" message; `pnpm test:e2e` is a stub until Step 19; the CI integration/E2E jobs arrive in Steps 3/19.
 
 ## 7. Migrations and seeding
 
@@ -133,9 +141,10 @@ Not yet functional: `pnpm db:migrate` has no migrations until Step 3; `pnpm db:s
 
 - **Liveness:** `/api/health` — process/runtime up, no DB dependency.
 - **Readiness:** `/api/ready` — real `SELECT 1`; 200/503; no internal error details.
-- **Uptime + DB warmth:** UptimeRobot (or equivalent free monitor) checks `/api/ready` every 5 minutes; alerts on failure. This also keeps Neon's free compute from idling before interviews. Setup/evidence in Step 20 (optional account; document if unavailable).
+- **Uptime + DB monitoring (Step 20, quota-safe):** run two HTTP checks (UptimeRobot or equivalent): `/api/health` every 5 minutes for app/function liveness (no DB query; ~8,640 Vercel invocations/month), and `/api/ready` **hourly** for DB readiness with failure alerts. Setup/evidence in Step 20 (optional account; document if unavailable).
+- **Do not poll `/api/ready` every 5 minutes on Neon Free:** every readiness query keeps Neon compute active for 5 minutes before scale-to-zero. Five-minute polling holds it awake essentially 24/7 (~730 h × at least 0.25 CU ≈ at least 182.5 CU-hours/month, higher if it autoscales), exceeding Neon Free's 100 CU-hours/project/month allowance and suspending the project's compute until the next billing period. Hourly polling wakes compute for about 5 minutes per check (~60 active h/month ≈ ~15 CU-hours/month at 0.25 CU; 30-minute polling ≈ ~30 CU-hours/month), leaving headroom for dev/test branches and demo traffic.
 - **Errors:** pino JSON logs with request IDs in Vercel logs; optional Sentry DSNs for API/web if accounts exist.
-- **Routine:** before an interview, curl `/api/ready`, open the landing page/Explore Demo once to warm the function, and reset demo data if needed. After the interview, reset again.
+- **Routine:** before an interview, curl `/api/ready` once to wake Neon (the first request takes ~1.5–2 s), open the landing page/Explore Demo once to warm the function, and reset demo data if needed. After the interview, reset again.
 - **Cost/quota watch:** Vercel Hobby and Neon Free limits can change; re-check before relying on them at release and record the date checked.
 
 ## 11. Production verification checklist (Step 20)
@@ -156,6 +165,9 @@ Not yet functional: `pnpm db:migrate` has no migrations until Step 3; `pnpm db:s
 | Accounts/access and free-tier validation | 2 | ✅ Done — GitHub, Vercel Hobby, Neon Free validated; limits/terms checked 2026-12-30 (Section 2) |
 | Live URLs, region, runtime, latency, bundling result | 2 | ✅ Done — see Section 2 |
 | CI workflow | 2 | ✅ Done — `.github/workflows/ci.yml` green on `6f0eee2`; integration/E2E jobs added in Steps 3/19 |
-| Production deploy mechanism | 2 / 20 | 🟡 CLI remote build works (`npx vercel deploy --prod --yes`); Vercel Git auto-deploy needs the user to add a GitHub Login Connection in Vercel (or token-based Actions deploy) |
-| Seed/reset commands final form and production evidence | 12 / 20 | Pending (Step 2 placeholder exits 1) |
-| Monitoring accounts and alerts | 20 | Optional/pending |
+| Production deploy mechanism | 2 / 20 | 🟡 CLI remote build works (`npx vercel deploy --prod --yes`); Vercel Git auto-deploy needs the user to add a GitHub Login Connection + GitHub App repo access, then connect — steps in Section 5 item 10 |
+| Local Windows default-shell Node version | 2 follow-up | 🟡 One-time elevated `nvm use 22.19.0` needed; repo/CI/Vercel already pinned to Node 22 (Section 6) |
+| Local `pg` `sslmode=require` warning | 2 follow-up | ✅ Fixed — `.env.example` and local ignored env URLs use `sslmode=verify-full`; integration tests warning-free |
+| Seed/reset commands final form and production evidence | 12 / 20 | Planned — Step 2 placeholder exits 1 intentionally (Section 6) |
+| Placeholder Prisma schema / CI integration+E2E jobs | 3 / 19 | Planned — replaced/added in Steps 3 and 19 (Section 6) |
+| Monitoring accounts and alerts | 20 | Optional/pending — use quota-safe cadence in Section 10 (health 5 min, ready hourly), never 5-min ready polling |
