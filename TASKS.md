@@ -331,13 +331,23 @@ Legend: ⬜ not started · 🟡 in progress · ✅ complete · ⛔ blocked
 | `pnpm test` | **9/9 passed** (server 7 unit, web 2 unit) — unchanged. |
 | `pnpm build` | Passed (shared/server/web; web JS 226.54 kB gzip 70.84 kB). |
 | Public `GET https://devtrack-xi-umber.vercel.app/api/ready` | **200** `{"data":{"status":"ready","checks":{"database":"up"}}}` after production migration. |
-| CI integration job | Added `integration` job to `.github/workflows/ci.yml`: `postgres:18` service (`devtrack_test`), job-level `TEST_DATABASE_URL`/`TEST_DIRECT_URL`, step `DIRECT_URL=${{ env.TEST_DIRECT_URL }} pnpm db:migrate:deploy`, then `pnpm test:integration`. Run result recorded in follow-up below. |
+| CI integration job | Added `integration` job to `.github/workflows/ci.yml`: `postgres:18` service (`devtrack_test`), job-level `TEST_DATABASE_URL`/`TEST_DIRECT_URL` (`127.0.0.1`), step `DIRECT_URL=${{ env.TEST_DIRECT_URL }} pnpm db:migrate:deploy`, then `pnpm test:integration`. Run `52724584995` on `7354770`: **success** (verify + integration jobs). See follow-up below. |
 
-**Files added/changed in Step 3:** `apps/server/prisma/schema.prisma` (replaced placeholder), `apps/server/prisma/migrations/20261230000000_init/migration.sql`, `apps/server/tests/integration/helpers/database.ts`, `apps/server/tests/integration/database.integration.test.ts`, `apps/server/tests/integration/ready.integration.test.ts` (uses shared helper), `.github/workflows/ci.yml`, docs `DATABASE_DESIGN.md`, `TASKS.md`, `DEPLOYMENT.md`, `DEVELOPMENT_PLAN.md`, `README.md`, `DECISIONS.md`.
+**Files added/changed in Step 3:** `apps/server/prisma/schema.prisma` (replaced placeholder), `apps/server/prisma/migrations/20261230000000_init/migration.sql`, `apps/server/tests/integration/helpers/database.ts`, `apps/server/tests/integration/database.integration.test.ts`, `apps/server/tests/integration/ready.integration.test.ts` (uses shared helper), `package.json` (`test:integration` builds `@devtrack/shared` first), `.github/workflows/ci.yml`, docs `DATABASE_DESIGN.md`, `TASKS.md`, `DEPLOYMENT.md`, `DEVELOPMENT_PLAN.md`, `README.md`, `DECISIONS.md`.
 
 **Known issues / carry-forward:**
 - `ServicePing` placeholder model removed; production schema now has the full domain tables. `pnpm db:seed` remains a Step 12 placeholder; `pnpm test:e2e` remains a Step 19 stub.
-- CI integration job runs on the next push/PR and will be recorded below; local integration tests use Neon `test` branch and are slower (~76 s due to per-test truncation/network round trips; CI local Postgres service should be much faster).
+- Local integration tests use the Neon `test` branch and are slower (~74–76 s due to per-test truncation/network round trips); CI against the local PostgreSQL 18 service is much faster (~1.1 s of test execution).
 - Step 4 auth/API code has not started; `RateLimitBucket`, `RefreshToken` and all domain tables are ready for it.
+
+### Step 3 CI follow-up — 2026-12-30
+
+| Item | Action / result |
+|---|---|
+| Integration job failed on first run `52723130268` | `ready.integration.test.ts` imports `app.ts`, which imports `@devtrack/shared`; the fresh CI integration job had not built shared `dist/`, so Vitest failed to resolve the package. The database-only tests passed (10/10) in that run. Fixed by making root `test:integration` run `pnpm --filter @devtrack/shared build` first (also makes the command work after a fresh install locally), and using `127.0.0.1` for the CI Postgres URL. |
+| Temporary debug workflow steps | Added a failure-annotation wrapper to surface the CI log via check-run annotations while diagnosing; removed before the final push (no debug code remains in `.github/workflows/ci.yml`). |
+| `pnpm test:integration` after script fix (local, Neon `test`) | **12/12 passed** (2 files, 73.88 s); `pnpm format:check` and `pnpm lint` exit 0. |
+| CI run `52724584995` on `7354770` | **success** — verify job (lint, format, typecheck, 9 unit tests, build) and integration job (Postgres 18 service, fresh `migrate deploy`, 12 integration tests). |
+| Final docs commit | Pushed to `main` after CI evidence recorded; Vercel Git auto-deploy rebuilds the skeleton with the new Prisma client (no API behavior change; `/api/ready` verified 200 earlier after production migration). |
 
 **Next:** Step 4 — API foundation, auth and rotating sessions (M1).
