@@ -239,4 +239,4 @@ Two explicit scopes (ADR-013): a current snapshot (projects, open/completed issu
 | OpenAPI generation library choice and full schema examples | Step 11 |
 | Final font pairing, color tokens, component inventory | Step 13 |
 | Optional Sentry/UptimeRobot accounts and monitoring evidence (5-min `/api/health`, hourly `/api/ready`) | Step 20 |
-| Vercel Git auto-deploy connection (GitHub Login Connection + GitHub App repo access) | User action, then `vercel git connect` |
+| ~~Vercel Git auto-deploy connection~~ — connected 2026-12-30; repo `yusuf-fasahte-10/devtrack`, Production Branch `main`, push-to-deploy verified | Step 2 ✅ |

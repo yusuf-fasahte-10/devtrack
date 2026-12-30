@@ -53,7 +53,7 @@
 - Vercel function `api/index` runs `nodejs22.x` in **`iad1`**, 2.4 MB, with Prisma 7 client generated to the package-local path and `@prisma/adapter-pg`; `/api/ready` executes a real `SELECT 1` against Neon `main`.
 - Neon project `devtrack` is Free plan, PostgreSQL 18, in **`aws-us-east-1`** (co-located with `iad1`), with `main` / `dev` / `test` branches.
 - Measured first-request and warm timings, region evidence, and current Hobby/Neon free-tier limits are recorded in `DEPLOYMENT.md` Section 2. Late-2026 Vercel Hobby fair use explicitly lists SPAs and functions that query databases/APIs; Neon Free scales to zero after 5 minutes idle.
-- Operational detail: production deploys use Vercel's **remote builder** via `npx vercel deploy --prod --yes`. Local `vercel build` + `--prebuilt` on Windows omitted pnpm workspace symlinks and broke the function (`ERR_MODULE_NOT_FOUND`), so that path is not used. Vercel Git auto-deploy awaits the account owner adding a GitHub Login Connection in Vercel; GitHub Actions CI is green on `main` in the meantime.
+- Operational detail: Vercel **Git integration is connected** to `yusuf-fasahte-10/devtrack` with Production Branch `main`; pushes to `main` auto-deploy production and PR/branch previews use Neon `dev`. `npx vercel deploy --prod --yes` (Vercel's remote builder) remains the fallback. Local `vercel build` + `--prebuilt` on Windows omitted pnpm workspace symlinks and broke the function (`ERR_MODULE_NOT_FOUND`), so that path is not used. GitHub Actions CI and Vercel auto-deploy are both green/verified on `main`.
 
 ---
 
@@ -174,6 +174,6 @@
 | GitHub repository URL/visibility | Step 2 | ✅ Public repo `yusuf-fasahte-10/devtrack` |
 | Vercel project + Neon project, region pairing, live URLs | Step 2 | ✅ `devtrack` on Vercel (`iad1`) + Neon (`aws-us-east-1`); <https://devtrack-xi-umber.vercel.app> |
 | Exact Vercel runtime/function limits and Prisma bundling approach | Step 2 spike | ✅ Node `nodejs22.x`, 2.4 MB function, Prisma 7 package-local client traced; limits in `DEPLOYMENT.md` §2 |
-| Vercel Git auto-deploy connection (GitHub Login Connection) | Before relying on push-to-deploy (optional for Step 3) | 🟡 Pending user action in Vercel; CLI remote deploy works |
+| Vercel Git auto-deploy connection (GitHub Login Connection) | Before relying on push-to-deploy (optional for Step 3) | ✅ Connected 2026-12-30 — repo `yusuf-fasahte-10/devtrack`, Production Branch `main`; push-to-deploy verified |
 | Optional monitoring accounts (Sentry/UptimeRobot) | Step 20 | Optional; use `/api/health` every 5 min + `/api/ready` hourly (5-min `/api/ready` polling exceeds Neon Free's 100 CU-hours/project/month) |
 | Real-time collaboration, invitations, mentions, dark mode | Post-MVP | Deferred |

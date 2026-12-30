@@ -106,16 +106,14 @@ cp .env.example .env       # fill Neon dev + test URLs, APP_ORIGIN, VITE_REPO_UR
 pnpm dev                   # API on :4000, Vite on :5173 (proxies /api)
 ```
 
-On Windows with nvm-windows, if `node --version` is not `v22.19.0`, run `nvm use 22.19.0` once from an **Administrator** terminal (it needs elevation to update the Node symlink), then reopen a normal shell and verify `node --version`. Use `sslmode=verify-full` in Neon connection strings as shown in `.env.example`.
+On this Windows machine the default shell now resolves Node `v22.19.0` and pnpm `10.34.10` (after elevated `nvm use 22.19.0` and reinstalling pnpm under Node 22). On another Windows machine with nvm-windows, if `node --version` is not `v22.19.0`, run `nvm use 22.19.0` once from an **Administrator** terminal, then reopen a normal shell and verify `node --version` and `pnpm --version` (reinstall with `npm install -g pnpm@10.34.10` if pnpm is older than 10.34.10). Use `sslmode=verify-full` in Neon connection strings as shown in `.env.example`.
 
 Checks: `pnpm lint`, `pnpm format:check`, `pnpm typecheck`, `pnpm test` (unit), `pnpm test:integration` (needs `TEST_DATABASE_URL`), `pnpm build`. Migrations arrive in Step 3; demo seed arrives in Step 12; Playwright E2E arrives in Step 19 — until then `pnpm db:seed` and `pnpm test:e2e` are explicit placeholders.
 
-Production deploys currently use `npx vercel deploy --prod --yes` (remote Vercel build) after CI is green. See [`DEPLOYMENT.md`](./DEPLOYMENT.md) for environment variables, routing, migrations, release and rollback.
+Vercel Git integration is connected: pushes to `main` deploy production automatically (Production Branch `main`) after migrations; `npx vercel deploy --prod --yes` (remote build) remains a fallback. Preview deployments use the Neon `dev` branch. See [`DEPLOYMENT.md`](./DEPLOYMENT.md) for environment variables, routing, migrations, release and rollback.
 
 ## Known limitations (current)
 
 - Only the Step 2 walking skeleton is implemented: `/api/health`, `/api/ready`, error/request-ID/logging plumbing and a status page. Product screens and domain APIs arrive in later steps.
-- Vercel Git auto-deploy is not connected yet (requires a GitHub Login Connection in the Vercel account); production is deployed manually via the Vercel CLI remote build, while CI runs on every push to `main`.
 - The Vercel function runs in the single `iad1` region co-located with Neon `aws-us-east-1`; cold starts and Neon's 5-minute scale-to-zero add latency (measured in `DEPLOYMENT.md`). Uptime monitoring is deferred to Step 20; the planned quota-safe setup monitors `/api/health` every 5 minutes and `/api/ready` hourly (never `/api/ready` every 5 minutes, which would exceed Neon Free's 100 CU-hours/project/month). Warm up with one `/api/ready` call before a demo.
-- PR previews are not yet created automatically because Git integration is not connected; Vercel Preview environment variables already point at the Neon `dev` branch.
 - Real-time updates, email invitations, mentions, advanced permissions and dark mode are intentionally deferred (see `plan.md` Section 2.2).
