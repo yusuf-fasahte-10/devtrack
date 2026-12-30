@@ -168,7 +168,7 @@ Database workflow (verified in Step 3): the full schema is at `apps/server/prism
 |---|---|---|
 | Accounts/access and free-tier validation | 2 | ✅ Done — GitHub, Vercel Hobby, Neon Free validated; limits/terms checked 2026-12-30 (Section 2) |
 | Live URLs, region, runtime, latency, bundling result | 2 | ✅ Done — see Section 2 |
-| CI workflow | 2 / 3 | ✅ `verify` job green on `6f0eee2`; Step 3 added `integration` job (`postgres:18` service, fresh `migrate deploy`, `pnpm test:integration`); run `52724584995` on `7354770` green (both jobs); E2E job remains Step 19 |
+| CI workflow | 2 / 3 | ✅ `verify` job green on `6f0eee2`; Step 3 added `integration` job (`postgres:18` service, fresh `migrate deploy`, `pnpm test:integration`); Step 4 run `52730318258` on `b7066a2` green (both jobs, 33 integration tests); E2E job remains Step 19 |
 | Production deploy mechanism | 2 / 20 | ✅ Vercel Git integration connected (repo `yusuf-fasahte-10/devtrack`, Production Branch `main`); push-to-deploy verified; CLI remote build remains fallback (Section 5 item 10) |
 | Local Windows default-shell Node version | 2 follow-up | ✅ Fixed — elevated `nvm use 22.19.0` done; default shell reports Node 22.19.0 + pnpm 10.34.10 (Section 6) |
 | Local `pg` `sslmode=require` warning | 2 follow-up | ✅ Fixed — `.env.example` and local ignored env URLs use `sslmode=verify-full`; integration tests warning-free |
