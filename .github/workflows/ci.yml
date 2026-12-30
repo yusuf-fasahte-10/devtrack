@@ -98,13 +98,4 @@ jobs:
           DIRECT_URL: ${{ env.TEST_DIRECT_URL }}
 
       - name: Verify database schema and run integration tests
-        shell: bash
-        run: |
-          set -o pipefail
-          if ! pnpm test:integration 2>&1 | tee integration.log; then
-            echo "::error::LOG lines=$(wc -l < integration.log) bytes=$(wc -c < integration.log)"
-            base64 -w 0 integration.log | fold -w 500 | while IFS= read -r chunk; do
-              echo "::error::B64:$chunk"
-            done
-            exit 1
-          fi
+        run: pnpm test:integration
