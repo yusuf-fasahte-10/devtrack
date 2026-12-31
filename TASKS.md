@@ -423,8 +423,8 @@ Legend: ⬜ not started · 🟡 in progress · ✅ complete · ⛔ blocked
 | `pnpm build` | Passed: shared + server (`tsc`) + web (`tsc --noEmit && vite build`). Web output unchanged at 226.54 kB JS (70.84 kB gzip) / 3.77 kB CSS, confirming no Zod dependency pulled into the web bundle. |
 | Demo guard | Not enforced on project/member/label mutations (`403 DEMO_RESTRICTED`); intentionally deferred to Step 12 when demo workspaces are seeded. |
 | Mutating-API rate limits | Not added for Step 6 routes; auth buckets remain the only buckets, per scope decision to defer mutating buckets until the full mutating route set exists (Steps 7–11). |
-| Push + GitHub Actions CI | Pending — implementation commit push and CI run recorded in follow-up. |
-| Live production checks | Pending — Vercel auto-deploy of the Step 6 commit and health/readiness verification recorded in follow-up. |
+| Push + GitHub Actions CI | Implementation commit `89794df` pushed to `main`; run `52979471313` **success** (both jobs completed 2026-12-31 14:13 UTC): `Lint, format, typecheck, unit tests and build` success and `Integration tests (PostgreSQL)` (Postgres 18 service) success. |
+| Live production checks (Vercel auto-deploy of `89794df`) | `/api/health` **200** (`status: ok`, `commit: 89794df`); `/api/ready` **200** (`status: ready`, `checks.database: up`). No production data mutated. |
 
 **Files added/changed in Step 6:** `packages/shared/src/projects.ts` (new), `packages/shared/src/labels.ts` (new), `packages/shared/src/rbac.ts`, `packages/shared/package.json`; `apps/server/src/lib/errors.ts`; `apps/server/src/services/project.service.ts` (new), `apps/server/src/services/label.service.ts` (new); `apps/server/src/routes/project.routes.ts` (new), `apps/server/src/routes/label.routes.ts` (new); `apps/server/src/openapi/route-metadata.ts`; `apps/server/src/app.ts`; `apps/server/tests/unit/project.test.ts` (new); `apps/server/tests/integration/projects.integration.test.ts` (new), `apps/server/tests/integration/labels.integration.test.ts` (new); docs `API_SPECIFICATION.md`, `DECISIONS.md`, `TASKS.md`.
 
