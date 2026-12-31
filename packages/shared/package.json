@@ -26,6 +26,16 @@
       "types": "./dist/organizations.d.ts",
       "import": "./dist/organizations.js",
       "default": "./dist/organizations.js"
+    },
+    "./projects": {
+      "types": "./dist/projects.d.ts",
+      "import": "./dist/projects.js",
+      "default": "./dist/projects.js"
+    },
+    "./labels": {
+      "types": "./dist/labels.d.ts",
+      "import": "./dist/labels.js",
+      "default": "./dist/labels.js"
     }
   },
   "files": [

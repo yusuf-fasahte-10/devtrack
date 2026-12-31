@@ -123,6 +123,58 @@ export function hasProjectCapability(
   return getProjectCapabilities(role, isExplicitMember).includes(capability);
 }
 
+export interface ProjectDetailCapabilitiesDto {
+  canEdit: boolean;
+  canManageMembers: boolean;
+  canArchive: boolean;
+  canRestore: boolean;
+  canCreateIssue: boolean;
+  canManageSprints: boolean;
+  canManageLabels: boolean;
+}
+
+/**
+ * Capability flags for a ProjectDetail response. `canManageLabels` is an
+ * organization-level capability because labels are organization-scoped.
+ */
+export function getProjectDetailCapabilities(
+  role: OrgRoleValue,
+  isExplicitMember: boolean,
+  isArchived = false,
+): ProjectDetailCapabilitiesDto {
+  if (!hasProjectAccess(role, isExplicitMember)) {
+    return {
+      canEdit: false,
+      canManageMembers: false,
+      canArchive: false,
+      canRestore: false,
+      canCreateIssue: false,
+      canManageSprints: false,
+      canManageLabels: false,
+    };
+  }
+  if (isArchived) {
+    return {
+      canEdit: false,
+      canManageMembers: false,
+      canArchive: false,
+      canRestore: hasProjectCapability(role, isExplicitMember, 'project:restore'),
+      canCreateIssue: false,
+      canManageSprints: false,
+      canManageLabels: hasOrgCapability(role, 'org:manageLabels'),
+    };
+  }
+  return {
+    canEdit: hasProjectCapability(role, isExplicitMember, 'project:edit'),
+    canManageMembers: hasProjectCapability(role, isExplicitMember, 'project:manageMembers'),
+    canArchive: hasProjectCapability(role, isExplicitMember, 'project:archive'),
+    canRestore: hasProjectCapability(role, isExplicitMember, 'project:restore'),
+    canCreateIssue: hasProjectCapability(role, isExplicitMember, 'project:createIssue'),
+    canManageSprints: hasProjectCapability(role, isExplicitMember, 'project:manageSprints'),
+    canManageLabels: hasOrgCapability(role, 'org:manageLabels'),
+  };
+}
+
 export interface ProjectCapabilitiesDto {
   canEdit: boolean;
   canManageMembers: boolean;

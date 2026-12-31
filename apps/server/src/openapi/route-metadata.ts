@@ -1,5 +1,5 @@
 /**
- * Lightweight route metadata for the organization and membership endpoints.
+ * Lightweight route metadata for organization, label and project endpoints.
  * Step 11 generates the OpenAPI 3.1 document from shared Zod schemas and these
  * declarations; keeping them next to the routes prevents contract drift.
  */
@@ -10,6 +10,7 @@ export interface RouteMetadata {
   access: string;
   request?: {
     params?: string;
+    query?: string;
     body?: string;
   };
   success: { status: number; description: string };
@@ -90,5 +91,119 @@ export const organizationRouteMetadata: readonly RouteMetadata[] = [
     request: { params: 'organizationMemberParamsSchema' },
     success: { status: 204, description: 'No content' },
     errors: [400, 401, 403, 404, 422],
+  },
+];
+
+export const labelRouteMetadata: readonly RouteMetadata[] = [
+  {
+    method: 'GET',
+    path: '/api/organizations/:id/labels',
+    summary: 'List organization labels ordered by name',
+    access: 'Org member',
+    request: { params: 'organizationIdParamsSchema' },
+    success: { status: 200, description: 'LabelDto[]' },
+    errors: [400, 401, 404],
+  },
+  {
+    method: 'POST',
+    path: '/api/organizations/:id/labels',
+    summary: 'Create an organization label',
+    access: 'Manager+ (org:manageLabels)',
+    request: { params: 'organizationIdParamsSchema', body: 'createLabelSchema' },
+    success: { status: 201, description: 'LabelDto' },
+    errors: [400, 401, 403, 404, 409],
+  },
+  {
+    method: 'PATCH',
+    path: '/api/labels/:id',
+    summary: 'Rename or recolor a label in the caller organization',
+    access: 'Manager+ in the label organization',
+    request: { params: 'labelIdParamsSchema', body: 'updateLabelSchema' },
+    success: { status: 200, description: 'LabelDto' },
+    errors: [400, 401, 403, 404, 409],
+  },
+  {
+    method: 'DELETE',
+    path: '/api/labels/:id',
+    summary: 'Delete a label and detach it from issues',
+    access: 'Manager+ in the label organization',
+    request: { params: 'labelIdParamsSchema' },
+    success: { status: 204, description: 'No content' },
+    errors: [400, 401, 403, 404],
+  },
+];
+
+export const projectRouteMetadata: readonly RouteMetadata[] = [
+  {
+    method: 'GET',
+    path: '/api/projects',
+    summary: 'List accessible projects in an organization with filters and progress',
+    access: 'Auth; organization member (Owner/Admin all projects, others explicit members)',
+    request: { query: 'projectListQuerySchema' },
+    success: { status: 200, description: 'ProjectSummaryDto[] with pagination meta' },
+    errors: [400, 401, 404],
+  },
+  {
+    method: 'POST',
+    path: '/api/projects',
+    summary: 'Create a project with optional initial project members',
+    access: 'Manager+ in the target organization (org:createProject)',
+    request: { body: 'createProjectSchema' },
+    success: { status: 201, description: 'ProjectDetailDto' },
+    errors: [400, 401, 403, 404, 409],
+  },
+  {
+    method: 'GET',
+    path: '/api/projects/:id',
+    summary: 'Get project detail with members, progress, counts, active sprint and capabilities',
+    access: 'Project read',
+    request: { params: 'projectIdParamsSchema' },
+    success: { status: 200, description: 'ProjectDetailDto' },
+    errors: [400, 401, 404],
+  },
+  {
+    method: 'PATCH',
+    path: '/api/projects/:id',
+    summary: 'Edit a project; archived projects require an Owner/Admin status-only restore',
+    access: 'Project manage; restore requires Owner or Admin',
+    request: { params: 'projectIdParamsSchema', body: 'updateProjectSchema' },
+    success: { status: 200, description: 'ProjectDetailDto' },
+    errors: [400, 401, 403, 404, 409, 422],
+  },
+  {
+    method: 'DELETE',
+    path: '/api/projects/:id',
+    summary: 'Soft-archive a project idempotently',
+    access: 'Owner or Admin (project:archive)',
+    request: { params: 'projectIdParamsSchema' },
+    success: { status: 204, description: 'No content' },
+    errors: [400, 401, 403, 404],
+  },
+  {
+    method: 'GET',
+    path: '/api/projects/:id/members',
+    summary: 'List explicit project members',
+    access: 'Project read',
+    request: { params: 'projectIdParamsSchema' },
+    success: { status: 200, description: 'ProjectMemberDto[]' },
+    errors: [400, 401, 404],
+  },
+  {
+    method: 'POST',
+    path: '/api/projects/:id/members',
+    summary: 'Add organization members to a project idempotently',
+    access: 'Project manage (project:manageMembers)',
+    request: { params: 'projectIdParamsSchema', body: 'addProjectMembersSchema' },
+    success: { status: 201, description: 'ProjectMemberDto[]' },
+    errors: [400, 401, 403, 404, 409],
+  },
+  {
+    method: 'DELETE',
+    path: '/api/projects/:id/members/:userId',
+    summary: 'Remove a project member and unassign their issues in this project',
+    access: 'Project manage (project:manageMembers)',
+    request: { params: 'projectMemberParamsSchema' },
+    success: { status: 204, description: 'No content' },
+    errors: [400, 401, 403, 404, 409, 422],
   },
 ];

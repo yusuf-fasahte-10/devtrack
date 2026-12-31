@@ -56,6 +56,13 @@ export class ConflictError extends AppError {
   }
 }
 
+export class ProjectArchivedError extends AppError {
+  constructor(message = 'Archived projects are read-only. Restore the project first.') {
+    super(409, 'PROJECT_ARCHIVED', message);
+    this.name = 'ProjectArchivedError';
+  }
+}
+
 export class BusinessRuleError extends AppError {
   constructor(message = 'This action violates a business rule.') {
     super(422, 'BUSINESS_RULE', message);

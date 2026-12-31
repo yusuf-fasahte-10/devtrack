@@ -8,7 +8,7 @@
 |---|---|---|---|
 | M0 — Foundation | 1–2 | ✅ Complete | Steps 1–2 complete; walking skeleton live at <https://devtrack-xi-umber.vercel.app>; CI green |
 | M1 — Auth + tenancy | 3–5, 13 | 🟡 In progress | Steps 3–5 complete (schema/migrations/test DB; API foundation + rotating cookie auth; organizations, membership, RBAC and tenant isolation); Step 13 auth UI pending |
-| M2 — Projects + issues | 6–7, 14–15 | ⬜ Not started | |
+| M2 — Projects + issues | 6–7, 14–15 | 🟡 In progress | Step 6 complete (projects, project members, labels, computed progress, permission/tenant tests); Step 7 pending |
 | M3 — Workflow + collaboration | 8–9, 16 | ⬜ Not started | |
 | M4 — Sprints + analytics | 10–11, 17 | ⬜ Not started | |
 | M5 — Demo, QA, release | 12, 18–20 | ⬜ Not started | |
@@ -17,7 +17,7 @@ Legend: ⬜ not started · 🟡 in progress · ✅ complete · ⛔ blocked
 
 ## Current gate
 
-**Next action:** Step 6 — projects, project membership and labels (M2). Step 5 is complete: organization and membership routes (create/list/get/update, roster, add existing user, role change, removal cleanup), atomic organization creation on registration, shared RBAC matrix at `@devtrack/shared/rbac`, organization/project authorization middleware and accessible-project resolver, route metadata and validation, and 12 real-Postgres organization/tenant tests. The public API remains live at <https://devtrack-xi-umber.vercel.app>. See Step 5 evidence and `ARCHITECTURE.md` §7.
+**Next action:** Step 7 — issues, safe identifiers, filtering and pagination (M2). Step 6 is complete: accessible project list/detail with computed progress/counts/active sprint, project create/edit/archive/restore, project member add/remove with assignment cleanup, organization label CRUD, shared schemas at `@devtrack/shared/projects` and `@devtrack/shared/labels`, seven-key project detail capabilities, OpenAPI metadata, and project/label permission and tenancy tests. The public API remains live at <https://devtrack-xi-umber.vercel.app>. See Step 6 evidence, `API_SPECIFICATION.md` §4–5, and `ARCHITECTURE.md` §7.
 
 ---
 
@@ -70,13 +70,13 @@ Legend: ⬜ not started · 🟡 in progress · ✅ complete · ⛔ blocked
 
 **Step 5 verification:** ✅ Complete: 45 server + 2 web unit tests pass (8 new RBAC tests, 5 organization schema/slug tests, 1 `BusinessRuleError` test); 45/45 integration tests pass against real PostgreSQL (locally Neon `test` branch; 12 new organization/tenant tests + 21 auth + 12 DB/ready); CI run `52924330721` on `9c49a3d` is green for both jobs; `pnpm lint`, `format:check`, `typecheck`, `test`, `build` pass; member management works via API (create/list/detail/update, roster, add/role change/remove with cleanup); live `/api/health` and `/api/ready` return 200 on `9c49a3d`; docs updated. Full commands/results and known issues below.
 
-## Step 6 — Projects, project membership and labels ⬜
+## Step 6 — Projects, project membership and labels ✅
 
-- [ ] 6.1 Project service/routes (accessible list + progress/counts, create, detail, edit, archive/restore, member add/remove with unassign; creator protection)
-- [ ] 6.2 Label service/routes (org list/create/rename/recolor/delete, uniqueness, color validation, Manager+)
-- [ ] 6.3 Permissions/tenancy tests (visibility, creation roles, archive guard, duplicate key, progress math, label isolation, cross-org injection)
+- [x] 6.1 Project service/routes (accessible list + progress/counts, create, detail, edit, archive/restore, member add/remove with unassign; creator protection)
+- [x] 6.2 Label service/routes (org list/create/rename/recolor/delete, uniqueness, color validation, Manager+)
+- [x] 6.3 Permissions/tenancy tests (visibility, creation roles, archive guard, duplicate key, progress math, label isolation, cross-org injection)
 
-**Step 6 verification (pending):** project/label integration tests pass; OpenAPI metadata added.
+**Step 6 verification:** ✅ Complete: project/label routes implemented with shared strict schemas and DTO helpers, progress/counts computed from non-deleted issues, archive/restore and member cleanup enforced in transactions, label organization derived from the label row, and OpenAPI route metadata added. Local `lint`, `format:check`, `typecheck`, unit tests (56 server + 2 web), integration tests, and `build` pass; full commands, counts, timings, CI run and live verification are recorded below.
 
 ## Step 7 — Issues, safe identifiers, filtering and pagination ⬜
 
@@ -409,3 +409,31 @@ Legend: ⬜ not started · 🟡 in progress · ✅ complete · ⛔ blocked
 - Member removal leaves authored comments/activity intact (audit history) and only nulls assignments in the organization; documented in API spec implementation notes.
 
 **Next:** Step 6 — projects, project membership and labels (M2).
+
+### Step 6 — 2026-12-31
+
+**Scope:** Projects, project membership and organization labels (M2): shared project/label schemas and DTO types, project list/detail/create/edit/archive/restore, project member management with assignment cleanup, label CRUD with tenant-derived authorization, seven-key project capabilities, OpenAPI route metadata, unit tests and real-Postgres integration tests. Issue/sprint CRUD, demo guard (`403 DEMO_RESTRICTED`, Step 12), mutating rate-limit buckets and OpenAPI document generation (Step 11) remain out of scope.
+
+| Command / check | Outcome |
+|---|---|
+| `pnpm --filter @devtrack/shared build` / `pnpm typecheck` | Passed exit 0 after adding `@devtrack/shared/projects` and `@devtrack/shared/labels` subpath exports and the seven-key `ProjectDetailCapabilitiesDto` helper; root `@devtrack/shared` remains dependency-free. |
+| `pnpm format` / `pnpm lint` / `pnpm format:check` | Passed; no lint findings and Prettier reports all matched files formatted. |
+| `pnpm test` | **58/58 passed** (server **56/56** across 9 files + web **2/2**). New unit coverage: project/label strict Zod schemas (key exact format, calendar dates, target ≥ start, label color/name, UUIDs, sizes, unknown/immutable field rejection), progress rounding, all five status counts, seven-key project capabilities for active/archived projects and all roles, plus organization-role-derived `canManageLabels`. |
+| `pnpm test:integration` (full run, Neon `test` branch) | **53/53 passed** across 6 files in 890.27 s (existing 45 + 6 project + 2 label tests). New project tests cover accessible list visibility, filters/search/sort/pagination, non-member 404/401/400 validation, Manager+ creation rules, duplicate key within org vs same key in another org, org-member-only `memberIds`, strict validation, progress/status counts from non-deleted issues only, active sprint summary, archive idempotency/default list hiding/restore rules/archived read-only capabilities, member add idempotency and creator protection, member removal unassigning only that project's issues, and final merged project date validation (`422 BUSINESS_RULE`). Label tests cover org list/create/rename/recolor/delete, name uniqueness, color/name strict validation, Manager+ checks, non-member 404, cross-tenant label ID 404, derived label organization, and `IssueLabel` cascade while issues remain. |
+| `pnpm build` | Passed: shared + server (`tsc`) + web (`tsc --noEmit && vite build`). Web output unchanged at 226.54 kB JS (70.84 kB gzip) / 3.77 kB CSS, confirming no Zod dependency pulled into the web bundle. |
+| Demo guard | Not enforced on project/member/label mutations (`403 DEMO_RESTRICTED`); intentionally deferred to Step 12 when demo workspaces are seeded. |
+| Mutating-API rate limits | Not added for Step 6 routes; auth buckets remain the only buckets, per scope decision to defer mutating buckets until the full mutating route set exists (Steps 7–11). |
+| Push + GitHub Actions CI | Pending — implementation commit push and CI run recorded in follow-up. |
+| Live production checks | Pending — Vercel auto-deploy of the Step 6 commit and health/readiness verification recorded in follow-up. |
+
+**Files added/changed in Step 6:** `packages/shared/src/projects.ts` (new), `packages/shared/src/labels.ts` (new), `packages/shared/src/rbac.ts`, `packages/shared/package.json`; `apps/server/src/lib/errors.ts`; `apps/server/src/services/project.service.ts` (new), `apps/server/src/services/label.service.ts` (new); `apps/server/src/routes/project.routes.ts` (new), `apps/server/src/routes/label.routes.ts` (new); `apps/server/src/openapi/route-metadata.ts`; `apps/server/src/app.ts`; `apps/server/tests/unit/project.test.ts` (new); `apps/server/tests/integration/projects.integration.test.ts` (new), `apps/server/tests/integration/labels.integration.test.ts` (new); docs `API_SPECIFICATION.md`, `DECISIONS.md`, `TASKS.md`.
+
+**Known issues / carry-forward:**
+- Demo-write guard (`403 DEMO_RESTRICTED`) on project, project-member and label mutations is deferred to Step 12; Step 6 routes rely on authentication, organization/project membership and role capability checks.
+- Mutating-API rate-limit buckets remain deferred until the full mutating route set exists (Steps 7–11).
+- Local Neon `test` branch full integration suite is slow (~890 s for 53 tests); `testTimeout`/`hookTimeout` remain 120 s for remote latency while CI uses local PostgreSQL 18.
+- Project creation/edit validation returns `400 VALIDATION_ERROR` for schema-level invalid payloads and `422 BUSINESS_RULE` when the merged stored-plus-patch date pair would make `targetDate < startDate`; this split is documented in `API_SPECIFICATION.md`.
+- Project detail member/creator shapes were made explicit (`{ userId, name, email, addedAt }` and `{ id, name, email }`) in `API_SPECIFICATION.md`; archived project capabilities are read-only except Owner/Admin restore and organization-level label management.
+- Project key and label color are exact-format values (not trimmed); project/label names are trimmed. Documented in the shared schemas and API specification.
+
+**Next:** Step 7 — issues, safe identifiers, filtering and pagination (M2).

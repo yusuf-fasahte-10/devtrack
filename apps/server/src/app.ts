@@ -21,12 +21,16 @@ import {
 import { mapPrismaError } from './lib/prisma-errors.js';
 import { createCorsMiddleware, createOriginCheckMiddleware } from './middleware/security.js';
 import { createAuthRouter } from './routes/auth.routes.js';
+import { createLabelRouter } from './routes/label.routes.js';
 import { createOrganizationRouter } from './routes/organization.routes.js';
+import { createProjectRouter } from './routes/project.routes.js';
 import { createAuthService, type AuthService } from './services/auth.service.js';
+import { createLabelService, type LabelService } from './services/label.service.js';
 import {
   createOrganizationService,
   type OrganizationService,
 } from './services/organization.service.js';
+import { createProjectService, type ProjectService } from './services/project.service.js';
 
 export interface AppDependencies {
   /** Readiness probe. Injectable so tests (and local checks) avoid a real DB when needed. */
@@ -159,6 +163,22 @@ export function createApp(deps: AppDependencies = {}): express.Express {
     return organizationService;
   };
 
+  let projectService: ProjectService | undefined;
+  const getProjectService = (): ProjectService => {
+    if (!projectService) {
+      projectService = createProjectService({ prisma: getPrismaClient() });
+    }
+    return projectService;
+  };
+
+  let labelService: LabelService | undefined;
+  const getLabelService = (): LabelService => {
+    if (!labelService) {
+      labelService = createLabelService({ prisma: getPrismaClient() });
+    }
+    return labelService;
+  };
+
   const app = express();
   app.disable('x-powered-by');
   // Vercel terminates TLS at a single edge proxy; trust exactly one hop so
@@ -226,6 +246,24 @@ export function createApp(deps: AppDependencies = {}): express.Express {
     '/api/organizations',
     createOrganizationRouter({
       getService: getOrganizationService,
+      getPrisma: getPrismaClient,
+      config,
+    }),
+  );
+
+  app.use(
+    '/api',
+    createLabelRouter({
+      getService: getLabelService,
+      getPrisma: getPrismaClient,
+      config,
+    }),
+  );
+
+  app.use(
+    '/api/projects',
+    createProjectRouter({
+      getService: getProjectService,
       getPrisma: getPrismaClient,
       config,
     }),
