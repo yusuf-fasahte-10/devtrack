@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   AppError,
+  BusinessRuleError,
   ConflictError,
   DemoUnavailableError,
   NotFoundError,
@@ -29,6 +30,11 @@ describe('AppError classes', () => {
     });
 
     expect(new ConflictError()).toMatchObject({ status: 409, code: 'CONFLICT' });
+    expect(new BusinessRuleError('last owner')).toMatchObject({
+      status: 422,
+      code: 'BUSINESS_RULE',
+      message: 'last owner',
+    });
     expect(new NotFoundError()).toMatchObject({ status: 404, code: 'NOT_FOUND' });
     expect(new DemoUnavailableError()).toMatchObject({ status: 503, code: 'DEMO_UNAVAILABLE' });
     expect(new ServiceUnavailableError()).toMatchObject({

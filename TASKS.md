@@ -7,7 +7,7 @@
 | Milestone | Steps | Status | Notes |
 |---|---|---|---|
 | M0 — Foundation | 1–2 | ✅ Complete | Steps 1–2 complete; walking skeleton live at <https://devtrack-xi-umber.vercel.app>; CI green |
-| M1 — Auth + tenancy | 3–5, 13 | 🟡 In progress | Steps 3–4 complete (schema/migrations/test DB; API foundation + rotating cookie auth); Step 5 next |
+| M1 — Auth + tenancy | 3–5, 13 | 🟡 In progress | Steps 3–5 complete (schema/migrations/test DB; API foundation + rotating cookie auth; organizations, membership, RBAC and tenant isolation); Step 13 auth UI pending |
 | M2 — Projects + issues | 6–7, 14–15 | ⬜ Not started | |
 | M3 — Workflow + collaboration | 8–9, 16 | ⬜ Not started | |
 | M4 — Sprints + analytics | 10–11, 17 | ⬜ Not started | |
@@ -17,7 +17,7 @@ Legend: ⬜ not started · 🟡 in progress · ✅ complete · ⛔ blocked
 
 ## Current gate
 
-**Next action:** Step 5 — organizations, membership, RBAC and tenant isolation (M1). Step 4 is complete: hardened Express foundation (request IDs, pino redaction, Helmet, CORS/Origin allowlist, JSON limits, Zod validation, AppError + Prisma mapping), scrypt passwords, opaque rotating cookie sessions with reuse detection, DB-backed fixed-window auth rate limits, and 21 real-Postgres auth integration tests. The public skeleton remains live at <https://devtrack-xi-umber.vercel.app>. See Step 4 evidence and `ARCHITECTURE.md` §6/§13.
+**Next action:** Step 6 — projects, project membership and labels (M2). Step 5 is complete: organization and membership routes (create/list/get/update, roster, add existing user, role change, removal cleanup), atomic organization creation on registration, shared RBAC matrix at `@devtrack/shared/rbac`, organization/project authorization middleware and accessible-project resolver, route metadata and validation, and 12 real-Postgres organization/tenant tests. The public API remains live at <https://devtrack-xi-umber.vercel.app>. See Step 5 evidence and `ARCHITECTURE.md` §7.
 
 ---
 
@@ -61,14 +61,14 @@ Legend: ⬜ not started · 🟡 in progress · ✅ complete · ⛔ blocked
 
 **Step 4 verification:** ✅ Complete: 32 server + 2 web unit tests pass; 33/33 integration tests pass against real PostgreSQL (locally Neon `test` branch; 21 auth/session/rate-limit + 12 DB) and CI run `52730318258` on `b7066a2` is green for both `verify` and `Integration tests (PostgreSQL)`; cookies verified via `set-cookie` headers in unit/integration tests and live production logout (HttpOnly, SameSite=Lax, Path=/api, host-only, Secure in production; cleared cookie on logout); `lint`, `format:check`, `typecheck`, `test`, `build` pass; production `/api/health` and `/api/ready` return 200 on `b7066a2`.
 
-## Step 5 — Organizations, membership, RBAC and tenant isolation ⬜
+## Step 5 — Organizations, membership, RBAC and tenant isolation ✅
 
-- [ ] 5.1 Organization/membership services/routes (create/list/get/update, roster, add existing user, role change, remove with cleanup; last-Owner invariants; optional org on registration)
-- [ ] 5.2 Shared RBAC + authorization middleware (capability matrix, org/project guards, 403 vs 404, accessible project resolver)
-- [ ] 5.3 Wire routes + OpenAPI metadata + validation
-- [ ] 5.4 Integration tests (two-org isolation, role allow/deny, Owner vs Admin, last-Owner, removed member cleanup, duplicate membership)
+- [x] 5.1 Organization/membership services/routes (create/list/get/update, roster, add existing user, role change, remove with cleanup; last-Owner invariants; optional org on registration)
+- [x] 5.2 Shared RBAC + authorization middleware (capability matrix, org/project guards, 403 vs 404, accessible project resolver)
+- [x] 5.3 Wire routes + OpenAPI metadata + validation
+- [x] 5.4 Integration tests (two-org isolation, role allow/deny, Owner vs Admin, last-Owner, removed member cleanup, duplicate membership)
 
-**Step 5 verification (pending):** all role/tenant tests pass; member management usable via API; docs updated.
+**Step 5 verification:** ✅ Complete: 45 server + 2 web unit tests pass (9 new RBAC tests, 5 organization schema/slug tests, 1 `BusinessRuleError` test); 45/45 integration tests pass against real PostgreSQL (locally Neon `test` branch; 12 new organization/tenant tests + 21 auth + 12 DB/ready) and `pnpm lint`, `format:check`, `typecheck`, `test`, `build` pass; member management works via API (create/list/detail/update, roster, add/role change/remove with cleanup); docs updated. Full commands/results and known issues below.
 
 ## Step 6 — Projects, project membership and labels ⬜
 
@@ -380,3 +380,30 @@ Legend: ⬜ not started · 🟡 in progress · ✅ complete · ⛔ blocked
 - Only auth rate-limit buckets exist now; mutating-API (user+route group) and comment-creation buckets arrive with those routes (Steps 5–11).
 - Local Neon test-branch integration run is slow (~182 s for 33 tests) because tests share the remote branch serially; CI uses local PostgreSQL service.
 - `GET/PATCH /api/auth/me` performs session lookup by token hash each request; intentional opaque-session model (no JWT/localStorage).
+
+### Step 5 — 2026-12-31
+
+**Scope:** Organizations, membership, RBAC and tenant isolation (M1): shared RBAC matrix and organization schemas, organization/membership services and routes, authorization middleware and project-access resolver, atomic organization creation on registration, route metadata, unit tests and real-Postgres integration tests. Labels (Step 6), demo guard (Step 12) and OpenAPI document generation (Step 11) remain out of scope.
+
+| Command / check | Outcome |
+|---|---|
+| `pnpm --filter @devtrack/shared build` / `pnpm typecheck` | Passed exit 0 after adding `@devtrack/shared/rbac` and `@devtrack/shared/organizations` subpath exports; fixed two Express 5 `req.params.id` (`string \| string[]`) narrowing errors in the new middleware. |
+| `pnpm lint` / `pnpm format:check` | Passed after formatting; fixed one unused destructured test variable. |
+| `pnpm test` | **47/47 passed** (server **45/45** across 8 files + web **2/2**). New unit coverage: shared organization RBAC matrix and DTO flags, project visibility/capability matrix, slugify/collision suffix helpers, strict organization/member Zod schemas and UUID params, `BusinessRuleError` (`422 BUSINESS_RULE`). |
+| `pnpm test:integration` (first run, Neon `test`) | **6 failures / 39 passed**: 5 organization tests exceeded the 30 s `testTimeout` because each test makes many sequential HTTP calls against the remote Neon branch (~1 s per query); one later test cascaded while timed-out requests still ran. Raised `testTimeout`/`hookTimeout` in `apps/server/vitest.integration.config.ts` from 30 s to 120 s for remote-DB latency (CI local Postgres remains fast). |
+| `pnpm test:integration` (organizations file rerun) | **12/12 passed** in 312.41 s. Covers register atomic org/Owner membership + slug collision suffix + duplicate rollback, organization create/list/detail/update and unique slugs, validation/auth 401, two-org isolation (all six cross-tenant org/member operations return `404 NOT_FOUND` with request ID, invalid UUID `400`), role-specific capabilities and roster ordering, role allow/deny for Manager/Developer/Viewer, Admin member management vs Owner-only Owner grant/modify/remove, last-Owner demote/remove `422 BUSINESS_RULE`, member removal cleanup (org project memberships deleted, org issues unassigned, comments retained, other org untouched), and project access resolver visibility/capabilities for Owner/Admin/Manager/Developer/Viewer/outsider. |
+| `pnpm test:integration` (full run, Neon `test`) | **45/45 passed** across 4 files in 494.64 s (12 new organization/tenant + 21 auth/session/rate-limit + 12 DB/ready). Existing auth integration test updated to expect the returned `OWNER` membership when `organizationName` is supplied. |
+| `pnpm build` | Passed: shared + server (`tsc`) + web (`tsc --noEmit && vite build`); web bundle unchanged at 226.54 kB JS (70.84 kB gzip) because RBAC subpath is dependency-free and not imported by the skeleton page. |
+| Demo guard | Not yet enforced on organization mutations (`403 DEMO_RESTRICTED`); intentionally deferred to Step 12 when demo organizations are seeded. No demo organizations exist before then. |
+| Mutating-API rate limits | Not added for Step 5 organization routes; auth buckets remain the only buckets, per scope decision to defer mutating buckets until the full mutating route set exists (Steps 6–11). |
+
+**Files added/changed in Step 5:** `packages/shared/src/rbac.ts` (new), `packages/shared/src/organizations.ts` (new), `packages/shared/src/auth.ts`, `packages/shared/package.json`; `apps/server/src/lib/{errors,slug}.ts`; `apps/server/src/services/{organization,project-access}.service.ts` (new), `apps/server/src/services/auth.service.ts`; `apps/server/src/middleware/{organization,project}.ts` (new); `apps/server/src/openapi/route-metadata.ts` (new); `apps/server/src/routes/organization.routes.ts` (new); `apps/server/src/app.ts`; `apps/server/tests/unit/{rbac,organization,errors}.test.ts`; `apps/server/tests/integration/{auth,organizations}.integration.test.ts`; `apps/server/vitest.integration.config.ts`; docs `API_SPECIFICATION.md`, `DECISIONS.md`, `TASKS.md`.
+
+**Known issues / carry-forward:**
+- Demo-write guard (`403 DEMO_RESTRICTED`) on organization mutations is deferred to Step 12; Step 5 routes are protected by authentication, membership and capability checks only.
+- Mutating-API rate-limit buckets are still deferred; organization mutations currently rely on auth + Origin/CORS checks.
+- Local Neon `test` branch integration run is slow (~495 s for 45 tests); integration `testTimeout`/`hookTimeout` raised to 120 s to accommodate remote latency, while CI uses local PostgreSQL.
+- Project authorization middleware and resolvers are implemented and unit/integration-tested at service level; project HTTP routes are wired in Step 6.
+- Member removal leaves authored comments/activity intact (audit history) and only nulls assignments in the organization; documented in API spec implementation notes.
+
+**Next:** Step 6 — projects, project membership and labels (M2).

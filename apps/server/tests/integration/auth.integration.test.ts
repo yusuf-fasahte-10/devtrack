@@ -100,7 +100,15 @@ describe('POST /api/auth/register', () => {
           isDemo: false,
           createdAt: expect.any(String),
         },
-        memberships: [],
+        memberships: [
+          {
+            organizationId: expect.any(String),
+            organizationName: 'Analysis Engines',
+            organizationSlug: 'analysis-engines',
+            isDemoWorkspace: false,
+            role: 'OWNER',
+          },
+        ],
         unreadCount: 0,
       },
     });
@@ -128,6 +136,14 @@ describe('POST /api/auth/register', () => {
     expect(user.isDemo).toBe(false);
     expect(user.passwordHash).toMatch(/^scrypt\$v1\$32768\$8\$1\$/);
     expect(user.passwordHash).not.toContain('CorrectHorse1');
+
+    const organization = await prisma.organization.findUniqueOrThrow({
+      where: { slug: 'analysis-engines' },
+      include: { members: true },
+    });
+    expect(organization.name).toBe('Analysis Engines');
+    expect(organization.members).toHaveLength(1);
+    expect(organization.members[0]).toMatchObject({ userId: user.id, role: 'OWNER' });
 
     const sessions = await prisma.refreshToken.findMany({ where: { userId: user.id } });
     expect(sessions).toHaveLength(1);

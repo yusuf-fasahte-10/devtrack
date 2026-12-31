@@ -1,7 +1,7 @@
 import { z } from 'zod';
+import type { OrgRoleValue } from './rbac.js';
 
-export const ORG_ROLES = ['OWNER', 'ADMIN', 'MANAGER', 'DEVELOPER', 'VIEWER'] as const;
-export type OrgRoleValue = (typeof ORG_ROLES)[number];
+export { ORG_ROLES, type OrgRoleValue } from './rbac.js';
 
 export const PASSWORD_MIN_LENGTH = 8;
 export const PASSWORD_MAX_LENGTH = 72;
@@ -51,10 +51,7 @@ export const passwordSchema = z
   )
   .refine((value) => !COMMON_PASSWORDS.has(value.toLowerCase()), 'Choose a less common password.');
 
-/**
- * Registration payload (Step 4). Optional organization creation is added to
- * this schema in Step 5 together with the organization transaction.
- */
+/** Organization display name shared by registration and organization routes. */
 export const organizationNameSchema = z
   .string()
   .trim()
@@ -67,8 +64,8 @@ export const registerSchema = z
     email: emailSchema,
     password: passwordSchema,
     /**
-     * Accepted and validated from Step 4; creating the organization and Owner
-     * membership in the same transaction lands in Step 5.
+     * When supplied, the user, organization and initial Owner membership are
+     * created in one transaction and returned in the auth payload.
      */
     organizationName: organizationNameSchema.optional(),
   })

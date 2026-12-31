@@ -16,6 +16,16 @@
       "types": "./dist/auth.d.ts",
       "import": "./dist/auth.js",
       "default": "./dist/auth.js"
+    },
+    "./rbac": {
+      "types": "./dist/rbac.d.ts",
+      "import": "./dist/rbac.js",
+      "default": "./dist/rbac.js"
+    },
+    "./organizations": {
+      "types": "./dist/organizations.d.ts",
+      "import": "./dist/organizations.js",
+      "default": "./dist/organizations.js"
     }
   },
   "files": [

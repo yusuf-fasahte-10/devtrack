@@ -56,6 +56,13 @@ export class ConflictError extends AppError {
   }
 }
 
+export class BusinessRuleError extends AppError {
+  constructor(message = 'This action violates a business rule.') {
+    super(422, 'BUSINESS_RULE', message);
+    this.name = 'BusinessRuleError';
+  }
+}
+
 export class RateLimitedError extends AppError {
   constructor(
     readonly retryAfterSeconds: number,

@@ -21,7 +21,12 @@ import {
 import { mapPrismaError } from './lib/prisma-errors.js';
 import { createCorsMiddleware, createOriginCheckMiddleware } from './middleware/security.js';
 import { createAuthRouter } from './routes/auth.routes.js';
+import { createOrganizationRouter } from './routes/organization.routes.js';
 import { createAuthService, type AuthService } from './services/auth.service.js';
+import {
+  createOrganizationService,
+  type OrganizationService,
+} from './services/organization.service.js';
 
 export interface AppDependencies {
   /** Readiness probe. Injectable so tests (and local checks) avoid a real DB when needed. */
@@ -146,6 +151,14 @@ export function createApp(deps: AppDependencies = {}): express.Express {
     return authService;
   };
 
+  let organizationService: OrganizationService | undefined;
+  const getOrganizationService = (): OrganizationService => {
+    if (!organizationService) {
+      organizationService = createOrganizationService({ prisma: getPrismaClient() });
+    }
+    return organizationService;
+  };
+
   const app = express();
   app.disable('x-powered-by');
   // Vercel terminates TLS at a single edge proxy; trust exactly one hop so
@@ -204,6 +217,15 @@ export function createApp(deps: AppDependencies = {}): express.Express {
     '/api/auth',
     createAuthRouter({
       getService: getAuthService,
+      getPrisma: getPrismaClient,
+      config,
+    }),
+  );
+
+  app.use(
+    '/api/organizations',
+    createOrganizationRouter({
+      getService: getOrganizationService,
       getPrisma: getPrismaClient,
       config,
     }),

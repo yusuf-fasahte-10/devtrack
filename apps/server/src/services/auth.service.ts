@@ -19,6 +19,7 @@ import {
   hashToken,
   isPlausibleSessionToken,
 } from '../lib/tokens.js';
+import { createOrganizationWithOwner, listUserMemberships } from './organization.service.js';
 
 export interface IssuedSession {
   token: string;
@@ -80,39 +81,17 @@ export function toAuthUserDto(user: {
   };
 }
 
-function toMembershipDto(membership: {
-  organizationId: string;
-  role: MembershipDto['role'];
-  organization: { name: string; slug: string; isDemoWorkspace: boolean };
-}): MembershipDto {
-  return {
-    organizationId: membership.organizationId,
-    organizationName: membership.organization.name,
-    organizationSlug: membership.organization.slug,
-    isDemoWorkspace: membership.organization.isDemoWorkspace,
-    role: membership.role,
-  };
-}
-
 async function getAccessData(
   prisma: PrismaClient,
   userId: string,
 ): Promise<{ memberships: MembershipDto[]; unreadCount: number }> {
   const [memberships, unreadCount] = await Promise.all([
-    prisma.organizationMember.findMany({
-      where: { userId },
-      select: {
-        organizationId: true,
-        role: true,
-        organization: { select: { name: true, slug: true, isDemoWorkspace: true } },
-      },
-      orderBy: [{ organization: { name: 'asc' } }, { organizationId: 'asc' }],
-    }),
+    listUserMemberships(prisma, userId),
     prisma.notification.count({ where: { userId, readAt: null } }),
   ]);
 
   return {
-    memberships: memberships.map(toMembershipDto),
+    memberships,
     unreadCount,
   };
 }
@@ -223,6 +202,9 @@ export function createAuthService({ prisma, config }: AuthServiceDependencies): 
               isDemo: false,
             },
           });
+          if (input.organizationName) {
+            await createOrganizationWithOwner(tx, input.organizationName, user.id);
+          }
           const session = await createSessionRecord(tx, { userId: user.id, now });
           return {
             user,
@@ -241,11 +223,7 @@ export function createAuthService({ prisma, config }: AuthServiceDependencies): 
       }
 
       return {
-        payload: {
-          user: toAuthUserDto(result.user),
-          memberships: [],
-          unreadCount: 0,
-        },
+        payload: await buildPayload(prisma, result.user),
         session: result.session,
       };
     },

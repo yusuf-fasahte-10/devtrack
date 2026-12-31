@@ -95,8 +95,8 @@ Cookie: `devtrack_session` (configurable name), `HttpOnly`, `Secure` in producti
 
 `User` DTO: `{ id, name, email, isDemo, createdAt }`. `Membership` DTO: `{ organizationId, organizationName, organizationSlug, isDemoWorkspace, role }`.
 
-**Implementation notes (Step 4):**
-- Registration currently validates optional `organizationName` but creates only the user + session; atomic user/org/Owner-membership creation lands in Step 5, which will return the created membership immediately.
+**Implementation notes (Steps 4–5):**
+- Registration with optional `organizationName` creates the user, organization and initial `OWNER` membership in one transaction (Step 5). The auth payload returns the created membership immediately; duplicate email rolls the whole transaction back.
 - `POST /api/auth/demo` returns `503 DEMO_UNAVAILABLE` when no seeded demo user exists or `DEMO_MODE_ENABLED=false`; it returns `200` with a session when the demo user is seeded (Step 12).
 - Password hashing uses Node `crypto.scrypt` (`scrypt$v1$32768$8$1$<salt>$<hash>`, 32 MiB, ~284 ms per hash/verify on the development machine). Login performs a dummy verify for missing/demo accounts so timing does not reveal account existence.
 - Unsafe requests (`POST`/`PUT`/`PATCH`/`DELETE`) with a present `Origin` outside `APP_ORIGIN` return `403 FORBIDDEN`; requests without `Origin` (curl/tests) and allowlisted origins proceed. Rate limits use atomic PostgreSQL `RateLimitBucket` upserts keyed by `v1:<scope>:<sha256(identifier)>`; raw IPs/emails are never stored.
@@ -111,7 +111,7 @@ Cookie: `devtrack_session` (configurable name), `HttpOnly`, `Secure` in producti
 | GET | `/api/organizations/:id` | Org member | Detail with caller role/capabilities and summary counts | `200 { data: { id, name, slug, isDemoWorkspace, createdAt, role, capabilities, counts } }` | `404` non-member |
 | PATCH | `/api/organizations/:id` | Owner/Admin | `{ name? }`; demo guard blocks | `200 { data: OrganizationDetail }` | `403`, `403 DEMO_RESTRICTED`, `404` |
 | GET | `/api/organizations/:id/members` | Org member | Roster with user summary, role, joinedAt; ordered by name | `200 { data: Member[] , meta }` | `404` non-member |
-| POST | `/api/organizations/:id/members` | Owner/Admin | `{ email, role }` where role is ADMIN/MANAGER/DEVELOPER/VIEWER (not OWNER); target must be an existing registered user; demo guard blocks | `201 { data: Member }` | `404` no user with email; `409` already member; `403` Admin trying OWNER; `403 DEMO_RESTRICTED` |
+| POST | `/api/organizations/:id/members` | Owner/Admin | `{ email, role }` where role is ADMIN/MANAGER/DEVELOPER/VIEWER, or OWNER only when the caller is an Owner; target must be an existing registered user; demo guard blocks | `201 { data: Member }` | `404` no user with email; `409` already member; `403` Admin trying OWNER; `403 DEMO_RESTRICTED` |
 | PATCH | `/api/organizations/:id/members/:userId` | Owner/Admin | `{ role }`; only Owner can grant/revoke OWNER; cannot demote last Owner; demo guard blocks | `200 { data: Member }` | `403 FORBIDDEN`; `422 BUSINESS_RULE` last Owner; `404` |
 | DELETE | `/api/organizations/:id/members/:userId` | Owner/Admin | Transaction: remove project memberships in org, unassign issues, delete membership; cannot remove last Owner; removing an Owner requires caller Owner; demo guard blocks | `204` | `403`, `422 BUSINESS_RULE`, `404` |
 | GET | `/api/organizations/:id/labels` | Org member | All labels for org, ordered by name | `200 { data: Label[] }` | `404` |
@@ -120,6 +120,17 @@ Cookie: `devtrack_session` (configurable name), `HttpOnly`, `Secure` in producti
 | DELETE | `/api/labels/:id` | Manager+ in label org | Detaches from issues (cascade join rows); demo guard blocks | `204` | `403`, `404` |
 
 `Member` DTO: `{ userId, name, email, role, joinedAt }`. `Label` DTO: `{ id, name, color, createdAt, updatedAt }`. Organization-level management actions are not written to issue Activity in the MVP (Activity is issue/project work history); this is recorded as a known scope choice.
+
+**Implementation notes (Step 5):**
+- Shared RBAC lives in `@devtrack/shared/rbac` (dependency-free subpath so the web bundle does not pull in Zod): organization capabilities, project capabilities, visibility rules and DTO flag helpers. Organization/member Zod schemas and DTOs live in `@devtrack/shared/organizations`.
+- Organization names are trimmed and validated 1–100 chars. Slugs are generated from the name (lowercase, accents stripped, non-alphanumeric runs collapsed to `-`, max 60 chars, empty fallback `organization`), with `-2`, `-3`, … appended on collision. `PATCH /api/organizations/:id` changes the display name only and keeps the slug stable.
+- Organization routes resolve membership from `:id` first: non-members and unknown organizations both receive `404 NOT_FOUND`. A member lacking the required capability receives `403 FORBIDDEN`.
+- `GET /api/organizations/:id` counts all organization members and all organization projects (including archived) and returns `capabilities: { canUpdate, canManageMembers, canManageOwners, canCreateProject, canManageLabels }`.
+- Member email lookup is normalized lowercase. Adding an unknown email returns `404 NOT_FOUND`; an existing member returns `409 CONFLICT`. Only an Owner may add an `OWNER` or change/remove an Owner; an Admin attempting those receives `403 FORBIDDEN`. Role changes and removals lock the organization row inside the transaction so concurrent requests cannot leave zero Owners; demoting or removing the last Owner returns `422 BUSINESS_RULE`.
+- Member removal deletes that user's `ProjectMember` rows for projects in this organization, sets `Issue.assigneeId = null` for their issues in this organization, then deletes the membership; comments and other history are retained. Other organizations' memberships/assignments are untouched.
+- Project authorization primitives (`requireProjectAccess`, `resolveProjectAccess`, `resolveAccessibleProjectIds`) enforce Owner/Admin all-project visibility and explicit `ProjectMember` visibility for Manager/Developer/Viewer; route-level project APIs land in Step 6.
+- Demo-write restrictions (`403 DEMO_RESTRICTED`) are deferred to Step 12 when the shared demo workspace seed exists; Step 5 routes have no demo guard yet because no demo organizations are seeded before then.
+- Route metadata for OpenAPI generation is declared in `apps/server/src/openapi/route-metadata.ts`; full OpenAPI 3.1 document generation is Step 11.
 
 ## 5. Projects
 
