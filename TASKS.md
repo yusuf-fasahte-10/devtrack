@@ -68,7 +68,7 @@ Legend: ⬜ not started · 🟡 in progress · ✅ complete · ⛔ blocked
 - [x] 5.3 Wire routes + OpenAPI metadata + validation
 - [x] 5.4 Integration tests (two-org isolation, role allow/deny, Owner vs Admin, last-Owner, removed member cleanup, duplicate membership)
 
-**Step 5 verification:** ✅ Complete: 45 server + 2 web unit tests pass (9 new RBAC tests, 5 organization schema/slug tests, 1 `BusinessRuleError` test); 45/45 integration tests pass against real PostgreSQL (locally Neon `test` branch; 12 new organization/tenant tests + 21 auth + 12 DB/ready) and `pnpm lint`, `format:check`, `typecheck`, `test`, `build` pass; member management works via API (create/list/detail/update, roster, add/role change/remove with cleanup); docs updated. Full commands/results and known issues below.
+**Step 5 verification:** ✅ Complete: 45 server + 2 web unit tests pass (8 new RBAC tests, 5 organization schema/slug tests, 1 `BusinessRuleError` test); 45/45 integration tests pass against real PostgreSQL (locally Neon `test` branch; 12 new organization/tenant tests + 21 auth + 12 DB/ready); CI run `52924330721` on `9c49a3d` is green for both jobs; `pnpm lint`, `format:check`, `typecheck`, `test`, `build` pass; member management works via API (create/list/detail/update, roster, add/role change/remove with cleanup); live `/api/health` and `/api/ready` return 200 on `9c49a3d`; docs updated. Full commands/results and known issues below.
 
 ## Step 6 — Projects, project membership and labels ⬜
 
@@ -396,6 +396,8 @@ Legend: ⬜ not started · 🟡 in progress · ✅ complete · ⛔ blocked
 | `pnpm build` | Passed: shared + server (`tsc`) + web (`tsc --noEmit && vite build`); web bundle unchanged at 226.54 kB JS (70.84 kB gzip) because RBAC subpath is dependency-free and not imported by the skeleton page. |
 | Demo guard | Not yet enforced on organization mutations (`403 DEMO_RESTRICTED`); intentionally deferred to Step 12 when demo organizations are seeded. No demo organizations exist before then. |
 | Mutating-API rate limits | Not added for Step 5 organization routes; auth buckets remain the only buckets, per scope decision to defer mutating buckets until the full mutating route set exists (Steps 6–11). |
+| Push + GitHub Actions CI | Commit `9c49a3d` pushed to `main`; run `52924330721` **success**: job `Lint, format, typecheck, unit tests and build` success and job `Integration tests (PostgreSQL)` (Postgres 18 service) success. |
+| Live production checks (Vercel auto-deploy of `9c49a3d`) | `/api/health` **200** with `commit: 9c49a3d`; `/api/ready` **200** with `checks.database: up`. No production data mutated. |
 
 **Files added/changed in Step 5:** `packages/shared/src/rbac.ts` (new), `packages/shared/src/organizations.ts` (new), `packages/shared/src/auth.ts`, `packages/shared/package.json`; `apps/server/src/lib/{errors,slug}.ts`; `apps/server/src/services/{organization,project-access}.service.ts` (new), `apps/server/src/services/auth.service.ts`; `apps/server/src/middleware/{organization,project}.ts` (new); `apps/server/src/openapi/route-metadata.ts` (new); `apps/server/src/routes/organization.routes.ts` (new); `apps/server/src/app.ts`; `apps/server/tests/unit/{rbac,organization,errors}.test.ts`; `apps/server/tests/integration/{auth,organizations}.integration.test.ts`; `apps/server/vitest.integration.config.ts`; docs `API_SPECIFICATION.md`, `DECISIONS.md`, `TASKS.md`.
 
