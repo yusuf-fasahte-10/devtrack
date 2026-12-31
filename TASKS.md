@@ -8,7 +8,7 @@
 |---|---|---|---|
 | M0 — Foundation | 1–2 | ✅ Complete | Steps 1–2 complete; walking skeleton live at <https://devtrack-xi-umber.vercel.app>; CI green |
 | M1 — Auth + tenancy | 3–5, 13 | 🟡 In progress | Steps 3–5 complete (schema/migrations/test DB; API foundation + rotating cookie auth; organizations, membership, RBAC and tenant isolation); Step 13 auth UI pending |
-| M2 — Projects + issues | 6–7, 14–15 | 🟡 In progress | Step 6 complete (projects, project members, labels, computed progress, permission/tenant tests); Step 7 pending |
+| M2 — Projects + issues | 6–7, 14–15 | 🟡 In progress | Steps 6–7 complete (projects, project members, labels, computed progress; issues CRUD, atomic identifiers, filters/sort/pagination, board, project activity, assignment notifications); Steps 14–15 UI pending |
 | M3 — Workflow + collaboration | 8–9, 16 | ⬜ Not started | |
 | M4 — Sprints + analytics | 10–11, 17 | ⬜ Not started | |
 | M5 — Demo, QA, release | 12, 18–20 | ⬜ Not started | |
@@ -17,7 +17,7 @@ Legend: ⬜ not started · 🟡 in progress · ✅ complete · ⛔ blocked
 
 ## Current gate
 
-**Next action:** Step 7 — issues, safe identifiers, filtering and pagination (M2). Step 6 is complete: accessible project list/detail with computed progress/counts/active sprint, project create/edit/archive/restore, project member add/remove with assignment cleanup, organization label CRUD, shared schemas at `@devtrack/shared/projects` and `@devtrack/shared/labels`, seven-key project detail capabilities, OpenAPI metadata, and project/label permission and tenancy tests. The public API remains live at <https://devtrack-xi-umber.vercel.app>. See Step 6 evidence, `API_SPECIFICATION.md` §4–5, and `ARCHITECTURE.md` §7.
+**Next action:** Step 8 — server-validated Kanban transitions (M3). Step 7 is complete: issue create/read/update/soft-delete APIs with atomic project-scoped identifiers, strict validation and reference ownership checks, `IssueDetail`/`IssueSummary`/`IssueCard`/`ActivityItem` DTOs, `capabilities` and `allowedTransitions`, filter/sort/pagination list API, project board with sprint filters and capped Done column, project activity pagination, issue write activity and assignment notifications, shared `@devtrack/shared/issues` schemas/helpers, OpenAPI metadata, and permission/tenant/concurrency tests. `PATCH /api/issues/:id` rejects `status`; transitions remain Step 8. The public API remains live at <https://devtrack-xi-umber.vercel.app>. See Step 7 evidence, `API_SPECIFICATION.md` §6, and `ARCHITECTURE.md` §7.
 
 ---
 
@@ -78,14 +78,14 @@ Legend: ⬜ not started · 🟡 in progress · ✅ complete · ⛔ blocked
 
 **Step 6 verification:** ✅ Complete: project/label routes implemented with shared strict schemas and DTO helpers, progress/counts computed from non-deleted issues, archive/restore and member cleanup enforced in transactions, label organization derived from the label row, and OpenAPI route metadata added. Local `lint`, `format:check`, `typecheck`, unit tests (56 server + 2 web), integration tests, and `build` pass; full commands, counts, timings, CI run and live verification are recorded below.
 
-## Step 7 — Issues, safe identifiers, filtering and pagination ⬜
+## Step 7 — Issues, safe identifiers, filtering and pagination ✅
 
-- [ ] 7.1 Issue write service (atomic counter in transaction, validations, non-Done initial status, reference ownership checks, soft delete, DTO)
-- [ ] 7.2 Read APIs (list filters/sort/pagination, detail, board grouped endpoint + sprint filter + Done cap, project activity)
-- [ ] 7.3 Activity on issue writes (created/updated/deleted, assignment notification)
-- [ ] 7.4 Integration tests (validation, cross-org refs, 20-way concurrent creation, filters/sort/pagination, soft delete, permissions)
+- [x] 7.1 Issue write service (atomic counter in transaction, validations, non-Done initial status, reference ownership checks, soft delete, DTO)
+- [x] 7.2 Read APIs (list filters/sort/pagination, detail, board grouped endpoint + sprint filter + Done cap, project activity)
+- [x] 7.3 Activity on issue writes (created/updated/deleted, assignment notification)
+- [x] 7.4 Integration tests (validation, cross-org refs, 20-way concurrent creation, filters/sort/pagination, soft delete, permissions)
 
-**Step 7 verification (pending):** issue/board tests pass in CI; concurrent uniqueness proven; docs/OpenAPI updated.
+**Step 7 verification:** ✅ Complete: 68/68 unit tests pass (66 server + 2 web); `pnpm test:integration` passes **62/62** tests across 7 files in 1699.92 s against remote Neon `test` branch (53 existing + 9 new issue tests); 20 parallel creations produce unique sequential numbers with no 5xx and correct counter; `pnpm lint`, `format:check`, `typecheck`, `test` and `build` pass; OpenAPI route metadata and Step 7 API/decision notes updated. Full commands, files, known issues and CI/live evidence below.
 
 ## Step 8 — Server-validated Kanban transitions ⬜
 
@@ -437,3 +437,32 @@ Legend: ⬜ not started · 🟡 in progress · ✅ complete · ⛔ blocked
 - Project key and label color are exact-format values (not trimmed); project/label names are trimmed. Documented in the shared schemas and API specification.
 
 **Next:** Step 7 — issues, safe identifiers, filtering and pagination (M2).
+
+### Step 7 — 2026-12-31
+
+**Scope:** Issues, safe identifiers, filtering, pagination and board/activity reads (M2): shared issue constants/schemas/helpers/DTOs, issue capabilities, issue create/detail/update/soft-delete routes, list filters/sort/pagination, project board with sprint filter and Done cap, project activity pagination, issue write activity and assignment notifications inside transactions, OpenAPI route metadata, unit tests and real-Postgres integration tests. Transitions (Step 8), comments/notification routes (Step 9), active-sprint snapshot writes (Step 10), OpenAPI document generation (Step 11) and demo guard (Step 12) remain out of scope.
+
+| Command / check | Outcome |
+|---|---|
+| `pnpm --filter @devtrack/shared build` / `pnpm typecheck` | Passed exit 0 after adding `@devtrack/shared/issues` with strict create/update/query/params Zod schemas, transition matrix/helper, semantic priority rank/compare, overdue/board helpers, activity/notification constants, DTO types and `getIssueCapabilities`; root `@devtrack/shared` stays dependency-free. |
+| `pnpm lint` / `pnpm format:check` | Passed; no lint findings and Prettier reports all matched files formatted. |
+| `pnpm test` | **68/68 passed** (server **66/66** across 10 files in 4.14 s + web **2/2** in 0.86 s). 10 new unit tests cover create/update/list/board/activity schemas, multi-value filter normalization, semantic priority ordering (`URGENT → HIGH → MEDIUM → LOW`), all transition-matrix edges, issue capabilities for roles/membership/archived state, overdue flags, constants and strict field rejection. |
+| Targeted issue integration tests | All 9 tests in `apps/server/tests/integration/issues.integration.test.ts` pass via targeted runs; tests cover sequential identifiers and server-derived ownership/activity/notification, validation and cross-tenant reference rejection without side effects, 20 parallel creates with unique numbers 1–20 and `issueCounter=20`, update diffs/label replacement/assignment notifications/no-op handling/forbidden fields, soft delete hidden everywhere without identifier reuse and archive `409 PROJECT_ARCHIVED`, Owner/Admin/Manager/Developer/Viewer capabilities and 404 tenant isolation, list scope/q/multi-status/priority/type/assignee/unassigned/sprint filters/label AND/sort orders/pagination including last and empty pages, board priority/Done ordering/counts/Done cap 50/`doneTruncated`/sprint filters/no-active-sprint/invalid sprint `400`, and project activity newest-first/pagination/actor/issue/seeded/project scoping. |
+| `pnpm test:integration` (full run, Neon `test` branch) | **62/62 passed** across 7 files in **1699.92 s** (53 existing + 9 new issue tests). |
+| `pnpm build` | Passed: shared + server (`tsc`) + web (`tsc --noEmit && vite build`); web output unchanged at 226.54 kB JS (70.84 kB gzip) / 3.77 kB CSS, confirming Zod and issue schemas are not pulled into the web bundle. |
+| Test-harness latency adjustment | Remote Neon integration runs for 20 concurrent interactive transactions required `max: 10` and `connectionTimeoutMillis: 60_000` in `apps/server/tests/integration/helpers/database.ts`, transaction `{ maxWait: 30_000, timeout: 60_000 }` on issue creation, and 300 s per-test timeout in `issues.integration.test.ts`; CI uses local PostgreSQL 18 and is much faster. |
+| OpenAPI metadata | Added metadata for `GET/POST /api/issues`, `GET/PATCH/DELETE /api/issues/:id`, `GET /api/projects/:id/board`, and `GET /api/projects/:id/activity` in `apps/server/src/openapi/route-metadata.ts`; document generation remains Step 11. |
+
+**Files added/changed in Step 7:** `packages/shared/src/issues.ts` (new), `packages/shared/src/rbac.ts`, `packages/shared/package.json`; `apps/server/src/services/issue.service.ts` (new), `apps/server/src/middleware/issue.ts` (new), `apps/server/src/routes/issue.routes.ts` (new), `apps/server/src/app.ts`, `apps/server/src/openapi/route-metadata.ts`; `apps/server/tests/unit/issue.test.ts` (new), `apps/server/tests/integration/issues.integration.test.ts` (new), `apps/server/tests/integration/helpers/database.ts`; docs `API_SPECIFICATION.md`, `DECISIONS.md`, `TASKS.md`.
+
+**Known issues / carry-forward:**
+- Status transitions (`POST /api/issues/:id/transitions`) are Step 8; `PATCH /api/issues/:id` rejects `status`, and `IssueDetail.allowedTransitions` is informational from the shared matrix until then.
+- Comment endpoints, issue-activity endpoint and notification list/read routes are Step 9; assignment notifications are persisted in the same transaction as issue create/update, excluding self-assignment and clearing/removing an assignee.
+- Active-sprint snapshot updates on issue writes are deferred to Step 10 (documented in `API_SPECIFICATION.md` §6 implementation notes).
+- Demo-write guard (`403 DEMO_RESTRICTED`) is deferred to Step 12; mutating issue routes rely on auth, project visibility and capability checks.
+- Mutating-API rate-limit buckets remain deferred (Steps 8–11); auth buckets are the only rate limits implemented.
+- Local Neon `test` branch full integration run remains slow (~1700 s for 62 tests); CI uses local PostgreSQL 18.
+- List default ordering refinements are documented in `API_SPECIFICATION.md` §6: default `createdAt DESC`; default order `DESC` for `createdAt`/`updatedAt` and `ASC` for `priority`/`dueDate`/`number`; explicit `order` overrides; `id ASC` tiebreaker; `dueDate` nulls last.
+- Issue creation validates references before taking the project counter row lock so 20 concurrent creates only queue on the short increment/insert path; failed validation rolls back the counter increment.
+
+**Next:** Step 8 — server-validated Kanban transitions (M3).

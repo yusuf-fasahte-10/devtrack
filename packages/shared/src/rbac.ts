@@ -205,3 +205,31 @@ export function getProjectCapabilitiesDto(
     canDeleteIssue: hasProjectCapability(role, isExplicitMember, 'project:deleteIssue'),
   };
 }
+
+export interface IssueCapabilitiesDto {
+  canEdit: boolean;
+  canTransition: boolean;
+  canDelete: boolean;
+  canComment: boolean;
+}
+
+export function getIssueCapabilities(
+  role: OrgRoleValue,
+  isExplicitMember: boolean,
+  isArchived = false,
+): IssueCapabilitiesDto {
+  if (!hasProjectAccess(role, isExplicitMember) || isArchived) {
+    return {
+      canEdit: false,
+      canTransition: false,
+      canDelete: false,
+      canComment: false,
+    };
+  }
+  return {
+    canEdit: hasProjectCapability(role, isExplicitMember, 'project:editIssue'),
+    canTransition: hasProjectCapability(role, isExplicitMember, 'project:transitionIssue'),
+    canDelete: hasProjectCapability(role, isExplicitMember, 'project:deleteIssue'),
+    canComment: hasProjectCapability(role, isExplicitMember, 'project:comment'),
+  };
+}

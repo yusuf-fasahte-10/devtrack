@@ -33,8 +33,11 @@ export function getTestPrisma(): PrismaClient {
   if (!testClient) {
     const adapter = new PrismaPg({
       connectionString: getTestDatabaseUrl(),
-      max: 5,
-      connectionTimeoutMillis: 10_000,
+      // Parallel issue-creation tests hold interactive transactions while
+      // waiting on the project row lock; allow enough connections and wait
+      // time for a high-latency remote test database.
+      max: 10,
+      connectionTimeoutMillis: 60_000,
     });
     testClient = new PrismaClient({ adapter });
   }

@@ -21,10 +21,12 @@ import {
 import { mapPrismaError } from './lib/prisma-errors.js';
 import { createCorsMiddleware, createOriginCheckMiddleware } from './middleware/security.js';
 import { createAuthRouter } from './routes/auth.routes.js';
+import { createIssueRouter } from './routes/issue.routes.js';
 import { createLabelRouter } from './routes/label.routes.js';
 import { createOrganizationRouter } from './routes/organization.routes.js';
 import { createProjectRouter } from './routes/project.routes.js';
 import { createAuthService, type AuthService } from './services/auth.service.js';
+import { createIssueService, type IssueService } from './services/issue.service.js';
 import { createLabelService, type LabelService } from './services/label.service.js';
 import {
   createOrganizationService,
@@ -179,6 +181,14 @@ export function createApp(deps: AppDependencies = {}): express.Express {
     return labelService;
   };
 
+  let issueService: IssueService | undefined;
+  const getIssueService = (): IssueService => {
+    if (!issueService) {
+      issueService = createIssueService({ prisma: getPrismaClient() });
+    }
+    return issueService;
+  };
+
   const app = express();
   app.disable('x-powered-by');
   // Vercel terminates TLS at a single edge proxy; trust exactly one hop so
@@ -255,6 +265,15 @@ export function createApp(deps: AppDependencies = {}): express.Express {
     '/api',
     createLabelRouter({
       getService: getLabelService,
+      getPrisma: getPrismaClient,
+      config,
+    }),
+  );
+
+  app.use(
+    '/api',
+    createIssueRouter({
+      getService: getIssueService,
       getPrisma: getPrismaClient,
       config,
     }),

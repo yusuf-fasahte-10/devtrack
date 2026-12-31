@@ -36,6 +36,11 @@
       "types": "./dist/labels.d.ts",
       "import": "./dist/labels.js",
       "default": "./dist/labels.js"
+    },
+    "./issues": {
+      "types": "./dist/issues.d.ts",
+      "import": "./dist/issues.js",
+      "default": "./dist/issues.js"
     }
   },
   "files": [
