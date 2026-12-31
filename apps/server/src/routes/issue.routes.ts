@@ -5,11 +5,13 @@ import {
   issueIdParamsSchema,
   issueListQuerySchema,
   projectActivityQuerySchema,
+  transitionIssueSchema,
   updateIssueSchema,
   type BoardQuery,
   type CreateIssueInput,
   type IssueListQuery,
   type ProjectActivityQuery,
+  type TransitionIssueInput,
   type UpdateIssueInput,
 } from '@devtrack/shared/issues';
 import { projectIdParamsSchema } from '@devtrack/shared/projects';
@@ -90,6 +92,23 @@ export function createIssueRouter({
         context,
         authContext.user.id,
         req.body as UpdateIssueInput,
+      );
+      res.status(200).json({ data: detail });
+    }),
+  );
+
+  router.post(
+    '/issues/:id/transitions',
+    auth,
+    validate({ params: issueIdParamsSchema, body: transitionIssueSchema }),
+    requireIssueAccess({ getPrisma, capability: 'project:transitionIssue' }),
+    asyncHandler(async (req: Request, res: Response) => {
+      const context = getIssueContext(res);
+      const authContext = getAuthContext(res);
+      const detail = await getService().transitionIssue(
+        context,
+        authContext.user.id,
+        req.body as TransitionIssueInput,
       );
       res.status(200).json({ data: detail });
     }),

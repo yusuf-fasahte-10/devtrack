@@ -70,6 +70,15 @@ export class BusinessRuleError extends AppError {
   }
 }
 
+export class InvalidTransitionError extends AppError {
+  constructor(from: string, to: string, allowed: readonly string[]) {
+    super(422, 'INVALID_TRANSITION', `Cannot move an issue from ${from} to ${to}.`, {
+      details: { from, to, allowed: [...allowed] },
+    });
+    this.name = 'InvalidTransitionError';
+  }
+}
+
 export class RateLimitedError extends AppError {
   constructor(
     readonly retryAfterSeconds: number,

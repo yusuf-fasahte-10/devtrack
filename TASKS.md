@@ -9,7 +9,7 @@
 | M0 — Foundation | 1–2 | ✅ Complete | Steps 1–2 complete; walking skeleton live at <https://devtrack-xi-umber.vercel.app>; CI green |
 | M1 — Auth + tenancy | 3–5, 13 | 🟡 In progress | Steps 3–5 complete (schema/migrations/test DB; API foundation + rotating cookie auth; organizations, membership, RBAC and tenant isolation); Step 13 auth UI pending |
 | M2 — Projects + issues | 6–7, 14–15 | 🟡 In progress | Steps 6–7 complete (projects, project members, labels, computed progress; issues CRUD, atomic identifiers, filters/sort/pagination, board, project activity, assignment notifications); Steps 14–15 UI pending |
-| M3 — Workflow + collaboration | 8–9, 16 | ⬜ Not started | |
+| M3 — Workflow + collaboration | 8–9, 16 | 🟡 In progress | Step 8 complete (server-validated Kanban transitions with shared strict schema, row-locked transactional status/completedAt update, `status_changed` activity, matrix/no-op/tenant/archived/board tests); Step 9 and Step 16 UI pending |
 | M4 — Sprints + analytics | 10–11, 17 | ⬜ Not started | |
 | M5 — Demo, QA, release | 12, 18–20 | ⬜ Not started | |
 
@@ -17,7 +17,7 @@ Legend: ⬜ not started · 🟡 in progress · ✅ complete · ⛔ blocked
 
 ## Current gate
 
-**Next action:** Step 8 — server-validated Kanban transitions (M3). Step 7 is complete: issue create/read/update/soft-delete APIs with atomic project-scoped identifiers, strict validation and reference ownership checks, `IssueDetail`/`IssueSummary`/`IssueCard`/`ActivityItem` DTOs, `capabilities` and `allowedTransitions`, filter/sort/pagination list API, project board with sprint filters and capped Done column, project activity pagination, issue write activity and assignment notifications, shared `@devtrack/shared/issues` schemas/helpers, OpenAPI metadata, and permission/tenant/concurrency tests. `PATCH /api/issues/:id` rejects `status`; transitions remain Step 8. The public API remains live at <https://devtrack-xi-umber.vercel.app>. See Step 7 evidence, `API_SPECIFICATION.md` §6, and `ARCHITECTURE.md` §7.
+**Next action:** Step 9 — comments, activity timeline and notifications (M3). Step 8 is complete: `POST /api/issues/:id/transitions` with shared strict `transitionIssueSchema`, auth/UUID validation and `project:transitionIssue`, Viewer `403`, missing/soft-deleted/cross-tenant/invisible `404`, archived `409 PROJECT_ARCHIVED`, row-locked transactional status/`completedAt`/`updatedAt` updates plus `status_changed` activity, same-state no-op, `422 INVALID_TRANSITION` with `{ from, to, allowed }` and no writes on failure, PATCH `status` rejection message, OpenAPI route metadata, and unit/integration tests covering all allowed/disallowed edges, roles, tenant isolation, board reflection and concurrent transitions. Active-sprint snapshots remain Step 10. The public API remains live at <https://devtrack-xi-umber.vercel.app>. See Step 8 evidence, `API_SPECIFICATION.md` §6, and `ARCHITECTURE.md` §7.
 
 ---
 
@@ -87,12 +87,12 @@ Legend: ⬜ not started · 🟡 in progress · ✅ complete · ⛔ blocked
 
 **Step 7 verification:** ✅ Complete: 68/68 unit tests pass (66 server + 2 web); `pnpm test:integration` passes **62/62** tests across 7 files in 1699.92 s against remote Neon `test` branch (53 existing + 9 new issue tests); 20 parallel creations produce unique sequential numbers with no 5xx and correct counter; `pnpm lint`, `format:check`, `typecheck`, `test` and `build` pass; OpenAPI route metadata and Step 7 API/decision notes updated. Full commands, files, known issues and CI/live evidence below.
 
-## Step 8 — Server-validated Kanban transitions ⬜
+## Step 8 — Server-validated Kanban transitions ✅
 
-- [ ] 8.1 Transition service/route (matrix, archived guard, same-state no-op, status/completedAt, activity atomic, rejection of status in PATCH)
-- [ ] 8.2 Matrix/failure tests (all allowed/disallowed edges, no side effects on failure, Done reopen, archived, Viewer denied, out-of-tenant 404, board reflects)
+- [x] 8.1 Transition service/route (matrix, archived guard, same-state no-op, status/completedAt, activity atomic, rejection of status in PATCH)
+- [x] 8.2 Matrix/failure tests (all allowed/disallowed edges, no side effects on failure, Done reopen, archived, Viewer denied, out-of-tenant 404, board reflects)
 
-**Step 8 verification (pending):** transition tests pass; single auditable write path for status.
+**Step 8 verification:** ✅ Complete: 69/69 unit tests pass (67 server + 2 web); targeted transitions integration file 3/3 passed in 219.56 s; full `pnpm test:integration` **65/65** passed across 8 files in **1550.90 s** against remote Neon `test` branch; all allowed edges, every disallowed edge (422 with `details.allowed`, no status/`completedAt`/activity/`updatedAt` changes), same-state no-op, Done `completedAt` set, DONE reopen clears, roles, archived `409`, missing/soft-deleted/cross-tenant `404`, invalid body `400`, PATCH `status` rejection, activity metadata/actor/`isSeeded=false`, board reflection and concurrent serialization covered; lint/format/typecheck/build pass. Full evidence, CI run and live checks below.
 
 ## Step 9 — Comments, activity timeline and notifications ⬜
 
@@ -468,3 +468,34 @@ Legend: ⬜ not started · 🟡 in progress · ✅ complete · ⛔ blocked
 - Issue creation validates references before taking the project counter row lock so 20 concurrent creates only queue on the short increment/insert path; failed validation rolls back the counter increment.
 
 **Next:** Step 8 — server-validated Kanban transitions (M3).
+
+### Step 8 — 2026-12-31
+
+**Scope:** Server-validated Kanban transitions (M3): shared strict `transitionIssueSchema`, explicit PATCH `status` rejection message, `InvalidTransitionError` (`422 INVALID_TRANSITION`), `POST /api/issues/:id/transitions` route and OpenAPI metadata, row-locked transactional transition service (issue/project re-read, archived guard, same-state no-op, matrix validation, `completedAt`/`updatedAt` updates, `status_changed` activity), unit tests and real-Postgres integration tests. Step 9 comments/activity/notifications, active-sprint snapshot writes (Step 10), generated OpenAPI (Step 11), demo guard (Step 12) and mutating-API rate-limit buckets remain out of scope.
+
+| Command / check | Outcome |
+|---|---|
+| `pnpm typecheck` | Passed exit 0 (shared build/typecheck, server typecheck/build, web typecheck, root `api/index.ts`). |
+| `pnpm lint` / `pnpm format:check` | Passed: no lint findings, Prettier reports all matched files formatted. |
+| `pnpm test` | **69/69 passed** (server **67/67** across 10 files in 4.18 s + web **2/2** in 0.975 s). New unit coverage: strict `transitionIssueSchema` (all five statuses accepted; missing/invalid/null/case/unknown/ownership fields rejected), PATCH `status` rejection message pointing to the transition endpoint, and `InvalidTransitionError` status/code/message/details mapping. |
+| Targeted transitions integration | `pnpm --filter @devtrack/server exec vitest run --config vitest.integration.config.ts tests/integration/transitions.integration.test.ts` — **3/3 passed** in **219.56 s** (tests 216.91 s). |
+| `pnpm test:integration` (full, Neon `test`) | **65/65 passed** across **8 files** in **1550.90 s** (62 existing + 3 new transition tests). |
+| `pnpm build` | Passed: shared + server (`tsc`) + web (`tsc --noEmit && vite build`); web output unchanged at 226.54 kB JS (70.84 kB gzip) / 3.77 kB CSS, confirming shared Zod/issue schemas stay out of the web bundle. |
+| Transition matrix coverage | All 8 allowed edges transition through the API with updated status, fresh `IssueDetail`, matrix-driven `allowedTransitions`, `updatedAt` advancement and one `status_changed` activity (`{ from, to }`, actor = caller, `isSeeded: false`). All 12 non-self disallowed edges return `422 INVALID_TRANSITION` with message `Cannot move an issue from <FROM> to <TO>.`, `details: { from, to, allowed }` from `getIssueAllowedTransitions`, envelope `requestId` = `X-Request-Id`, and zero DB/activity/`updatedAt` changes. All 5 same-state calls return `200` with fresh `IssueDetail`, no activity, no `updatedAt` change. |
+| Done/completedAt and concurrency | Moving `IN_REVIEW → DONE` sets `completedAt` to the transition timestamp (response and DB); `DONE → IN_PROGRESS` clears it to `null`; every non-Done result stores `null`. Concurrent `TODO → IN_PROGRESS` and `TODO → BACKLOG` requests on one issue serialize via `SELECT ... FOR UPDATE`: exactly one `200`, one `422` computed from the winner’s committed status, final status matches winner, exactly one activity from `TODO` to winner. |
+| Permissions, validation and archive | Owner/Admin/Manager/Developer transitions succeed with each caller recorded as activity actor; Viewer receives `403 FORBIDDEN`; missing UUID issue, soft-deleted issue, invisible-project org member and cross-tenant issue all receive `404 NOT_FOUND` with no leaks; no-session `401 UNAUTHENTICATED`; invalid UUID, missing body, missing `toStatus`, invalid enum/null, unknown fields and extra ownership fields return `400 VALIDATION_ERROR`; Archived project returns `409 PROJECT_ARCHIVED` and leaves issue/activity unchanged while detail stays readable with `canTransition: false`; `PATCH /api/issues/:id` with `{ status: 'DONE' }` returns `400 VALIDATION_ERROR` with `details.fieldErrors.status` referencing the transition endpoint and no mutation. |
+| Board reflection | After `TODO → IN_PROGRESS → IN_REVIEW → DONE` and `BACKLOG → TODO`, board counts move from `{BACKLOG:1,TODO:1,DONE:0}` to `{BACKLOG:0,TODO:1,DONE:1}`; moved cards appear in the correct columns with updated status/title, and Done column contains the completed card. |
+| OpenAPI metadata | Added metadata for `POST /api/issues/:id/transitions` (`issueIdParamsSchema`, `transitionIssueSchema`, `200 IssueDetailDto`, errors `[400, 401, 403, 404, 409, 422]`) in `apps/server/src/openapi/route-metadata.ts`; generated OpenAPI remains Step 11. |
+| Push + GitHub Actions CI | Pending — records the implementation commit, CI run ID and result after push. |
+| Live production checks | Pending — records `/api/health` and `/api/ready` status and live commit after Vercel auto-deploy. |
+
+**Files added/changed in Step 8:** `packages/shared/src/issues.ts`; `apps/server/src/lib/errors.ts`; `apps/server/src/services/issue.service.ts`; `apps/server/src/routes/issue.routes.ts`; `apps/server/src/openapi/route-metadata.ts`; `apps/server/tests/unit/issue.test.ts`; `apps/server/tests/unit/errors.test.ts`; `apps/server/tests/integration/transitions.integration.test.ts` (new); docs `API_SPECIFICATION.md`, `TASKS.md`. No change needed to `DECISIONS.md` or `ARCHITECTURE.md` beyond existing ADR-006/§8.2 contract.
+
+**Known issues / carry-forward:**
+- Active-sprint snapshot updates remain deferred to Step 10; the transition transaction writes only issue status/`completedAt`/`updatedAt` and `status_changed` activity.
+- Step 9 comments, issue-activity endpoint and notification list/read routes remain unimplemented; Step 8 writes no transition notification.
+- Demo-write guard (`403 DEMO_RESTRICTED`) remains deferred to Step 12; mutating-route rate-limit buckets remain deferred to Step 11; OpenAPI document generation remains Step 11.
+- Full remote Neon integration suite is slow (**1550.90 s** for 65 tests); CI uses local PostgreSQL 18. Two non-failing `pg` deprecation warnings (`client.query()` while another query executes) appeared during the concurrent/parallel test paths; concurrency assertions passed.
+- Transition locking uses `SELECT ... FOR UPDATE` on the issue row and re-reads the project inside the transaction; project archive itself is not row-locked, matching existing issue write patterns.
+
+**Next:** Step 9 — comments, activity timeline and notifications (M3).

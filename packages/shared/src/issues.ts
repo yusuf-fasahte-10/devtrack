@@ -106,6 +106,8 @@ export interface IssueActivityMetadata {
   priority?: IssuePriorityValue;
   type?: IssueTypeValue;
   changes?: Record<string, IssueUpdatedFieldChange>;
+  from?: IssueStatusValue;
+  to?: IssueStatusValue;
 }
 
 export interface IssueUserRefDto {
@@ -253,6 +255,17 @@ export const updateIssueSchema = z
     labelIds: issueLabelIdsSchema.optional(),
     dueDate: issueDueDateSchema.nullable().optional(),
     estimate: issueEstimateSchema.nullable().optional(),
+    status: z
+      .never({
+        error: 'Issue status cannot be changed with PATCH; use POST /api/issues/:id/transitions.',
+      })
+      .optional(),
+  })
+  .strict();
+
+export const transitionIssueSchema = z
+  .object({
+    toStatus: z.enum(ISSUE_STATUSES),
   })
   .strict();
 
@@ -342,6 +355,7 @@ export const issueIdParamsSchema = z
 
 export type CreateIssueInput = z.infer<typeof createIssueSchema>;
 export type UpdateIssueInput = z.infer<typeof updateIssueSchema>;
+export type TransitionIssueInput = z.infer<typeof transitionIssueSchema>;
 export type IssueListQuery = z.infer<typeof issueListQuerySchema>;
 export type BoardQuery = z.infer<typeof boardQuerySchema>;
 export type ProjectActivityQuery = z.infer<typeof projectActivityQuerySchema>;

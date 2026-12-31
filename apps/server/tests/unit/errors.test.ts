@@ -4,6 +4,7 @@ import {
   BusinessRuleError,
   ConflictError,
   DemoUnavailableError,
+  InvalidTransitionError,
   NotFoundError,
   RateLimitedError,
   ServiceUnavailableError,
@@ -36,6 +37,12 @@ describe('AppError classes', () => {
       message: 'last owner',
     });
     expect(new NotFoundError()).toMatchObject({ status: 404, code: 'NOT_FOUND' });
+    expect(new InvalidTransitionError('TODO', 'DONE', ['BACKLOG', 'IN_PROGRESS'])).toMatchObject({
+      status: 422,
+      code: 'INVALID_TRANSITION',
+      message: 'Cannot move an issue from TODO to DONE.',
+      details: { from: 'TODO', to: 'DONE', allowed: ['BACKLOG', 'IN_PROGRESS'] },
+    });
     expect(new DemoUnavailableError()).toMatchObject({ status: 503, code: 'DEMO_UNAVAILABLE' });
     expect(new ServiceUnavailableError()).toMatchObject({
       status: 503,

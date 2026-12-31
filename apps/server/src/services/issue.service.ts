@@ -15,6 +15,7 @@ import type {
   IssueTypeValue,
   ProjectActivityQuery,
   SprintStatusValue,
+  TransitionIssueInput,
   UpdateIssueInput,
 } from '@devtrack/shared/issues';
 import {
@@ -24,6 +25,7 @@ import {
   createEmptyBoardColumns,
   createEmptyBoardCounts,
   getIssueAllowedTransitions,
+  isAllowedIssueTransition,
   isIssueOverdue,
   NOTIFICATION_TYPES,
 } from '@devtrack/shared/issues';
@@ -41,6 +43,7 @@ import type {
 import {
   BusinessRuleError,
   ForbiddenError,
+  InvalidTransitionError,
   NotFoundError,
   ProjectArchivedError,
   ValidationError,
@@ -84,6 +87,11 @@ export interface IssueService {
     context: IssueAccess,
     actorId: string,
     input: UpdateIssueInput,
+  ): Promise<IssueDetailDto>;
+  transitionIssue(
+    context: IssueAccess,
+    actorId: string,
+    input: TransitionIssueInput,
   ): Promise<IssueDetailDto>;
   deleteIssue(context: IssueAccess, actorId: string): Promise<void>;
   getBoard(access: ProjectAccess, query: BoardQuery): Promise<BoardDto>;
@@ -836,6 +844,94 @@ export function createIssueService({ prisma }: IssueServiceDependencies): IssueS
         include: issueDetailsInclude,
       });
       return toIssueDetailDto(updated, context.access);
+    },
+
+    async transitionIssue(
+      context: IssueAccess,
+      actorId: string,
+      input: TransitionIssueInput,
+    ): Promise<IssueDetailDto> {
+      if (isProjectArchived(context.access.project)) {
+        throw new ProjectArchivedError();
+      }
+
+      return prisma.$transaction(
+        async (tx) => {
+          // Lock the issue row so concurrent transitions serialize and cannot
+          // write stale status or duplicate activity from an outdated read.
+          const lockedRows = await tx.$queryRaw<
+            Array<{ id: string; projectId: string; status: IssueStatus; number: number }>
+          >`
+            SELECT "id", "projectId", "status", "number"
+            FROM "Issue"
+            WHERE "id" = ${context.issue.id}::uuid AND "deletedAt" IS NULL
+            FOR UPDATE
+          `;
+          const locked = lockedRows[0];
+          if (!locked) {
+            throw new NotFoundError('Issue not found.');
+          }
+
+          const projectRow = await tx.project.findUnique({
+            where: { id: locked.projectId },
+          });
+          if (!projectRow) {
+            throw new NotFoundError('Issue not found.');
+          }
+          if (isProjectArchived(projectRow)) {
+            throw new ProjectArchivedError();
+          }
+
+          const freshAccess: ProjectAccess = { ...context.access, project: projectRow };
+          const currentStatus = locked.status as IssueStatusValue;
+          const toStatus = input.toStatus;
+
+          if (currentStatus === toStatus) {
+            const current = await tx.issue.findUniqueOrThrow({
+              where: { id: locked.id },
+              include: issueDetailsInclude,
+            });
+            return toIssueDetailDto(current, freshAccess);
+          }
+
+          if (!isAllowedIssueTransition(currentStatus, toStatus)) {
+            throw new InvalidTransitionError(
+              currentStatus,
+              toStatus,
+              getIssueAllowedTransitions(currentStatus),
+            );
+          }
+
+          const now = new Date();
+          await tx.issue.update({
+            where: { id: locked.id },
+            data: {
+              status: toStatus,
+              completedAt: toStatus === 'DONE' ? now : null,
+              updatedAt: now,
+            },
+          });
+
+          await tx.activity.create({
+            data: {
+              organizationId: projectRow.organizationId,
+              projectId: projectRow.id,
+              issueId: locked.id,
+              actorId,
+              type: ACTIVITY_TYPES.STATUS_CHANGED,
+              metadata: { from: currentStatus, to: toStatus },
+              isSeeded: false,
+            },
+          });
+
+          const updated = await tx.issue.findUniqueOrThrow({
+            where: { id: locked.id },
+            include: issueDetailsInclude,
+          });
+          return toIssueDetailDto(updated, freshAccess, now);
+        },
+        { maxWait: 30_000, timeout: 60_000 },
+      );
     },
 
     async deleteIssue(context: IssueAccess, actorId: string): Promise<void> {

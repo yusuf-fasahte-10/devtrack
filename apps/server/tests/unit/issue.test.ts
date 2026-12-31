@@ -16,6 +16,7 @@ import {
   issueListQuerySchema,
   normalizeMultiValueFilter,
   projectActivityQuerySchema,
+  transitionIssueSchema,
   updateIssueSchema,
   type IssuePriorityValue,
 } from '@devtrack/shared/issues';
@@ -154,6 +155,31 @@ describe('shared issue schemas', () => {
       { dueDate: '2026-13-01' },
     ]) {
       expect(updateIssueSchema.safeParse(forbidden).success).toBe(false);
+    }
+
+    const patchStatus = updateIssueSchema.safeParse({ status: 'DONE' });
+    expect(patchStatus.success).toBe(false);
+    if (!patchStatus.success) {
+      expect(patchStatus.error.issues[0]?.path).toEqual(['status']);
+      expect(patchStatus.error.issues[0]?.message).toContain('POST /api/issues/:id/transitions');
+    }
+  });
+
+  it('parses strict transition bodies for every status and rejects invalid input', () => {
+    for (const toStatus of ['BACKLOG', 'TODO', 'IN_PROGRESS', 'IN_REVIEW', 'DONE']) {
+      expect(transitionIssueSchema.parse({ toStatus })).toEqual({ toStatus });
+    }
+
+    for (const invalid of [
+      {},
+      { toStatus: 'NOPE' },
+      { toStatus: 'done' },
+      { toStatus: null },
+      { toStatus: 'TODO', fromStatus: 'BACKLOG' },
+      { toStatus: 'TODO', unknown: true },
+      { toStatus: 'TODO', organizationId: UUID_A },
+    ]) {
+      expect(transitionIssueSchema.safeParse(invalid).success, JSON.stringify(invalid)).toBe(false);
     }
   });
 

@@ -246,6 +246,15 @@ export const issueRouteMetadata: readonly RouteMetadata[] = [
     errors: [400, 401, 403, 404, 409, 422],
   },
   {
+    method: 'POST',
+    path: '/api/issues/:id/transitions',
+    summary: 'Transition an issue status through the Kanban transition matrix',
+    access: 'Project write (project:transitionIssue)',
+    request: { params: 'issueIdParamsSchema', body: 'transitionIssueSchema' },
+    success: { status: 200, description: 'IssueDetailDto' },
+    errors: [400, 401, 403, 404, 409, 422],
+  },
+  {
     method: 'DELETE',
     path: '/api/issues/:id',
     summary: 'Soft-delete an issue and record issue_deleted activity',
