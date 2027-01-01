@@ -313,6 +313,63 @@ export const commentRouteMetadata: readonly RouteMetadata[] = [
   },
 ];
 
+export const sprintRouteMetadata: readonly RouteMetadata[] = [
+  {
+    method: 'GET',
+    path: '/api/projects/:id/sprints',
+    summary: 'List project sprints with metrics and recent completed velocity',
+    access: 'Project read',
+    request: { params: 'projectIdParamsSchema', query: 'sprintListQuerySchema' },
+    success: { status: 200, description: 'SprintSummaryDto[] with meta.velocity' },
+    errors: [400, 401, 404],
+  },
+  {
+    method: 'POST',
+    path: '/api/sprints',
+    summary: 'Create a planned sprint in a project',
+    access: 'Project manage (project:manageSprints)',
+    request: { body: 'createSprintSchema' },
+    success: { status: 201, description: 'SprintDetailDto' },
+    errors: [400, 401, 403, 404, 409],
+  },
+  {
+    method: 'GET',
+    path: '/api/sprints/:id',
+    summary: 'Get sprint detail with issues, metrics, burndown and capabilities',
+    access: 'Project read',
+    request: { params: 'sprintIdParamsSchema' },
+    success: { status: 200, description: 'SprintDetailDto' },
+    errors: [400, 401, 404],
+  },
+  {
+    method: 'PATCH',
+    path: '/api/sprints/:id',
+    summary: 'Edit a planned sprint or the goal and end date of an active sprint',
+    access: 'Project manage (project:manageSprints)',
+    request: { params: 'sprintIdParamsSchema', body: 'updateSprintSchema' },
+    success: { status: 200, description: 'SprintDetailDto' },
+    errors: [400, 401, 403, 404, 409],
+  },
+  {
+    method: 'POST',
+    path: '/api/sprints/:id/start',
+    summary: 'Start a planned sprint with a baseline, snapshot and activity event',
+    access: 'Project manage (project:manageSprints)',
+    request: { params: 'sprintIdParamsSchema' },
+    success: { status: 200, description: 'SprintDetailDto' },
+    errors: [400, 401, 403, 404, 409, 422],
+  },
+  {
+    method: 'POST',
+    path: '/api/sprints/:id/complete',
+    summary: 'Complete the active sprint before rolling incomplete issues to backlog',
+    access: 'Project manage (project:manageSprints)',
+    request: { params: 'sprintIdParamsSchema' },
+    success: { status: 200, description: 'SprintDetailDto' },
+    errors: [400, 401, 403, 404, 409],
+  },
+];
+
 export const notificationRouteMetadata: readonly RouteMetadata[] = [
   {
     method: 'GET',

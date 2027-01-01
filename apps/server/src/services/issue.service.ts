@@ -53,6 +53,7 @@ import {
   resolveProjectAccess,
   type ProjectAccess,
 } from './project-access.service.js';
+import { syncActiveSprintSnapshots } from './sprint-snapshot.service.js';
 
 export interface IssueAccess {
   issue: Issue;
@@ -114,7 +115,7 @@ const issueCardInclude = {
   labels: { include: { label: true } },
 } satisfies Prisma.IssueInclude;
 
-const issueDetailsInclude = {
+export const issueDetailsInclude = {
   project: {
     select: { id: true, key: true, name: true, status: true },
   },
@@ -189,7 +190,10 @@ function toIssueCardDto(
   };
 }
 
-function toIssueSummaryDto(issue: IssueDetailRecord, now: Date = new Date()): IssueSummaryDto {
+export function toIssueSummaryDto(
+  issue: IssueDetailRecord,
+  now: Date = new Date(),
+): IssueSummaryDto {
   const projectKey = issue.project.key;
   const dueDate = issue.dueDate ? formatDateOnly(issue.dueDate) : null;
   const status = issue.status as IssueStatusValue;
@@ -631,6 +635,8 @@ export function createIssueService({ prisma }: IssueServiceDependencies): IssueS
             });
           }
 
+          await syncActiveSprintSnapshots(tx, [issue.sprintId]);
+
           await tx.activity.create({
             data: {
               organizationId: currentProjectReference.organizationId,
@@ -805,6 +811,15 @@ export function createIssueService({ prisma }: IssueServiceDependencies): IssueS
           }
         }
 
+        const sprintOrEstimateChanged =
+          (input.sprintId !== undefined && input.sprintId !== currentIssue.sprintId) ||
+          (input.estimate !== undefined && input.estimate !== currentIssue.estimate);
+        if (sprintOrEstimateChanged) {
+          const nextSprintId =
+            input.sprintId !== undefined ? input.sprintId : currentIssue.sprintId;
+          await syncActiveSprintSnapshots(tx, [currentIssue.sprintId, nextSprintId]);
+        }
+
         await tx.activity.create({
           data: {
             organizationId: projectRow.organizationId,
@@ -864,9 +879,15 @@ export function createIssueService({ prisma }: IssueServiceDependencies): IssueS
           // Lock the issue row so concurrent transitions serialize and cannot
           // write stale status or duplicate activity from an outdated read.
           const lockedRows = await tx.$queryRaw<
-            Array<{ id: string; projectId: string; status: IssueStatus; number: number }>
+            Array<{
+              id: string;
+              projectId: string;
+              status: IssueStatus;
+              number: number;
+              sprintId: string | null;
+            }>
           >`
-            SELECT "id", "projectId", "status", "number"
+            SELECT "id", "projectId", "status", "number", "sprintId"
             FROM "Issue"
             WHERE "id" = ${context.issue.id}::uuid AND "deletedAt" IS NULL
             FOR UPDATE
@@ -915,6 +936,8 @@ export function createIssueService({ prisma }: IssueServiceDependencies): IssueS
               updatedAt: now,
             },
           });
+
+          await syncActiveSprintSnapshots(tx, [locked.sprintId], now);
 
           await tx.activity.create({
             data: {
@@ -971,6 +994,8 @@ export function createIssueService({ prisma }: IssueServiceDependencies): IssueS
           where: { id: currentIssue.id },
           data: { deletedAt: new Date() },
         });
+
+        await syncActiveSprintSnapshots(tx, [currentIssue.sprintId]);
 
         await tx.activity.create({
           data: {

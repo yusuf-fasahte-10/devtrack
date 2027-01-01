@@ -63,6 +63,13 @@ export class ProjectArchivedError extends AppError {
   }
 }
 
+export class SprintStateInvalidError extends AppError {
+  constructor(message = 'Sprint action is invalid for its current state.') {
+    super(409, 'SPRINT_STATE_INVALID', message);
+    this.name = 'SprintStateInvalidError';
+  }
+}
+
 export class BusinessRuleError extends AppError {
   constructor(message = 'This action violates a business rule.') {
     super(422, 'BUSINESS_RULE', message);

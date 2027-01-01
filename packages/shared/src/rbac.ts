@@ -213,6 +213,29 @@ export interface IssueCapabilitiesDto {
   canComment: boolean;
 }
 
+export interface SprintCapabilitiesDto {
+  canEdit: boolean;
+  canStart: boolean;
+  canComplete: boolean;
+}
+
+export function getSprintCapabilities(
+  role: OrgRoleValue,
+  isExplicitMember: boolean,
+  status: 'PLANNED' | 'ACTIVE' | 'COMPLETED',
+  isArchived = false,
+): SprintCapabilitiesDto {
+  if (!hasProjectAccess(role, isExplicitMember) || isArchived || status === 'COMPLETED') {
+    return { canEdit: false, canStart: false, canComplete: false };
+  }
+  const canManage = hasProjectCapability(role, isExplicitMember, 'project:manageSprints');
+  return {
+    canEdit: canManage,
+    canStart: canManage && status === 'PLANNED',
+    canComplete: canManage && status === 'ACTIVE',
+  };
+}
+
 export function getIssueCapabilities(
   role: OrgRoleValue,
   isExplicitMember: boolean,

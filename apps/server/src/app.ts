@@ -27,6 +27,7 @@ import { createLabelRouter } from './routes/label.routes.js';
 import { createNotificationRouter } from './routes/notification.routes.js';
 import { createOrganizationRouter } from './routes/organization.routes.js';
 import { createProjectRouter } from './routes/project.routes.js';
+import { createSprintRouter } from './routes/sprint.routes.js';
 import { createAuthService, type AuthService } from './services/auth.service.js';
 import { createCommentService, type CommentService } from './services/comment.service.js';
 import { createIssueService, type IssueService } from './services/issue.service.js';
@@ -40,6 +41,7 @@ import {
   type OrganizationService,
 } from './services/organization.service.js';
 import { createProjectService, type ProjectService } from './services/project.service.js';
+import { createSprintService, type SprintService } from './services/sprint.service.js';
 
 export interface AppDependencies {
   /** Readiness probe. Injectable so tests (and local checks) avoid a real DB when needed. */
@@ -212,6 +214,14 @@ export function createApp(deps: AppDependencies = {}): express.Express {
     return notificationService;
   };
 
+  let sprintService: SprintService | undefined;
+  const getSprintService = (): SprintService => {
+    if (!sprintService) {
+      sprintService = createSprintService({ prisma: getPrismaClient() });
+    }
+    return sprintService;
+  };
+
   const app = express();
   app.disable('x-powered-by');
   // Vercel terminates TLS at a single edge proxy; trust exactly one hop so
@@ -315,6 +325,15 @@ export function createApp(deps: AppDependencies = {}): express.Express {
     '/api/notifications',
     createNotificationRouter({
       getService: getNotificationService,
+      getPrisma: getPrismaClient,
+      config,
+    }),
+  );
+
+  app.use(
+    '/api',
+    createSprintRouter({
+      getService: getSprintService,
       getPrisma: getPrismaClient,
       config,
     }),
