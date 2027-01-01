@@ -128,6 +128,21 @@ export function createIssueRouter({
   );
 
   router.get(
+    '/issues/:id/activity',
+    auth,
+    validate({ params: issueIdParamsSchema, query: projectActivityQuerySchema }),
+    issueRead,
+    asyncHandler(async (req: Request, res: Response) => {
+      const context = getIssueContext(res);
+      const result = await getService().listIssueActivity(
+        context,
+        req.query as unknown as ProjectActivityQuery,
+      );
+      res.status(200).json({ data: result.items, meta: result.meta });
+    }),
+  );
+
+  router.get(
     '/projects/:id/board',
     auth,
     validate({ params: projectIdParamsSchema, query: boardQuerySchema }),

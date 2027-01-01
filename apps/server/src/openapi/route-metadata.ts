@@ -281,4 +281,72 @@ export const issueRouteMetadata: readonly RouteMetadata[] = [
     success: { status: 200, description: 'ActivityItemDto[] with pagination meta' },
     errors: [400, 401, 404],
   },
+  {
+    method: 'GET',
+    path: '/api/issues/:id/activity',
+    summary: 'List issue-scoped activity newest first with actor and issue context',
+    access: 'Project read',
+    request: { params: 'issueIdParamsSchema', query: 'projectActivityQuerySchema' },
+    success: { status: 200, description: 'ActivityItemDto[] with pagination meta' },
+    errors: [400, 401, 404],
+  },
+];
+
+export const commentRouteMetadata: readonly RouteMetadata[] = [
+  {
+    method: 'GET',
+    path: '/api/issues/:id/comments',
+    summary: 'List issue comments oldest first with pagination',
+    access: 'Project read',
+    request: { params: 'issueIdParamsSchema', query: 'commentListQuerySchema' },
+    success: { status: 200, description: 'CommentDto[] with pagination meta' },
+    errors: [400, 401, 404],
+  },
+  {
+    method: 'POST',
+    path: '/api/issues/:id/comments',
+    summary: 'Add a plain-text comment and atomically create activity and notifications',
+    access: 'Project write (project:comment)',
+    request: { params: 'issueIdParamsSchema', body: 'createCommentSchema' },
+    success: { status: 201, description: 'CommentDto' },
+    errors: [400, 401, 403, 404, 409],
+  },
+];
+
+export const notificationRouteMetadata: readonly RouteMetadata[] = [
+  {
+    method: 'GET',
+    path: '/api/notifications',
+    summary: "List the caller's notifications newest first with unread count",
+    access: 'Auth',
+    request: { query: 'notificationListQuerySchema' },
+    success: { status: 200, description: 'NotificationDto[] with pagination and unreadCount meta' },
+    errors: [400, 401],
+  },
+  {
+    method: 'GET',
+    path: '/api/notifications/unread-count',
+    summary: "Get the caller's unread notification count",
+    access: 'Auth',
+    success: { status: 200, description: '{ unreadCount }' },
+    errors: [401],
+  },
+  {
+    method: 'PATCH',
+    path: '/api/notifications/:id/read',
+    summary: 'Mark one of the caller notifications read idempotently',
+    access: 'Recipient only',
+    request: { params: 'notificationIdParamsSchema' },
+    success: { status: 200, description: 'NotificationDto' },
+    errors: [400, 401, 404],
+  },
+  {
+    method: 'POST',
+    path: '/api/notifications/read-all',
+    summary: "Mark the caller's unread notifications read, optionally within one organization",
+    access: 'Auth',
+    request: { body: 'markAllNotificationsReadSchema' },
+    success: { status: 200, description: '{ updatedCount }' },
+    errors: [400, 401],
+  },
 ];

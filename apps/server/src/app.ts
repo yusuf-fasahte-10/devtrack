@@ -21,13 +21,20 @@ import {
 import { mapPrismaError } from './lib/prisma-errors.js';
 import { createCorsMiddleware, createOriginCheckMiddleware } from './middleware/security.js';
 import { createAuthRouter } from './routes/auth.routes.js';
+import { createCommentRouter } from './routes/comment.routes.js';
 import { createIssueRouter } from './routes/issue.routes.js';
 import { createLabelRouter } from './routes/label.routes.js';
+import { createNotificationRouter } from './routes/notification.routes.js';
 import { createOrganizationRouter } from './routes/organization.routes.js';
 import { createProjectRouter } from './routes/project.routes.js';
 import { createAuthService, type AuthService } from './services/auth.service.js';
+import { createCommentService, type CommentService } from './services/comment.service.js';
 import { createIssueService, type IssueService } from './services/issue.service.js';
 import { createLabelService, type LabelService } from './services/label.service.js';
+import {
+  createNotificationService,
+  type NotificationService,
+} from './services/notification.service.js';
 import {
   createOrganizationService,
   type OrganizationService,
@@ -189,6 +196,22 @@ export function createApp(deps: AppDependencies = {}): express.Express {
     return issueService;
   };
 
+  let commentService: CommentService | undefined;
+  const getCommentService = (): CommentService => {
+    if (!commentService) {
+      commentService = createCommentService({ prisma: getPrismaClient() });
+    }
+    return commentService;
+  };
+
+  let notificationService: NotificationService | undefined;
+  const getNotificationService = (): NotificationService => {
+    if (!notificationService) {
+      notificationService = createNotificationService({ prisma: getPrismaClient() });
+    }
+    return notificationService;
+  };
+
   const app = express();
   app.disable('x-powered-by');
   // Vercel terminates TLS at a single edge proxy; trust exactly one hop so
@@ -272,8 +295,26 @@ export function createApp(deps: AppDependencies = {}): express.Express {
 
   app.use(
     '/api',
+    createCommentRouter({
+      getService: getCommentService,
+      getPrisma: getPrismaClient,
+      config,
+    }),
+  );
+
+  app.use(
+    '/api',
     createIssueRouter({
       getService: getIssueService,
+      getPrisma: getPrismaClient,
+      config,
+    }),
+  );
+
+  app.use(
+    '/api/notifications',
+    createNotificationRouter({
+      getService: getNotificationService,
       getPrisma: getPrismaClient,
       config,
     }),

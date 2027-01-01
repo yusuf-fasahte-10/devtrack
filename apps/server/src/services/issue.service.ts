@@ -99,6 +99,10 @@ export interface IssueService {
     access: ProjectAccess,
     query: ProjectActivityQuery,
   ): Promise<ProjectActivityResult>;
+  listIssueActivity(
+    context: IssueAccess,
+    query: ProjectActivityQuery,
+  ): Promise<ProjectActivityResult>;
 }
 
 export interface IssueServiceDependencies {
@@ -1119,6 +1123,40 @@ export function createIssueService({ prisma }: IssueServiceDependencies): IssueS
 
       return {
         items: activities.map((activity) => toActivityItemDto(activity, access.project.key)),
+        meta: {
+          page,
+          pageSize,
+          total,
+          totalPages: total === 0 ? 0 : Math.ceil(total / pageSize),
+        },
+      };
+    },
+
+    async listIssueActivity(context, query) {
+      const page = query.page ?? 1;
+      const pageSize = query.pageSize ?? 20;
+      const where: Prisma.ActivityWhereInput = {
+        issueId: context.issue.id,
+        organizationId: context.issue.organizationId,
+      };
+      const [activities, total] = await prisma.$transaction([
+        prisma.activity.findMany({
+          where,
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+          skip: (page - 1) * pageSize,
+          take: pageSize,
+          include: {
+            actor: { select: { id: true, name: true } },
+            issue: { select: { id: true, number: true, title: true } },
+          },
+        }),
+        prisma.activity.count({ where }),
+      ]);
+
+      return {
+        items: activities.map((activity) =>
+          toActivityItemDto(activity, context.access.project.key),
+        ),
         meta: {
           page,
           pageSize,
